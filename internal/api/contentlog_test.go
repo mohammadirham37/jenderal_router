@@ -202,6 +202,12 @@ func TestAdminViewLogContentAndPurge(t *testing.T) {
 	if !strings.Contains(w.Body.String(), `"has_content":"true"`) {
 		t.Errorf("logs list must flag has_content: %s", w.Body.String())
 	}
+	if !strings.Contains(w.Body.String(), `"user_email":"dev@test"`) {
+		t.Errorf("logs list must include user email: %s", w.Body.String())
+	}
+	if w := dashReq(app, "GET", "/api/admin/logs?user=dev@", nil, cookie, ""); !strings.Contains(w.Body.String(), `"user_email":"dev@test"`) {
+		t.Errorf("filter by email failed: %s", w.Body.String())
+	}
 	w = dashReq(app, "GET", "/api/admin/logs/"+fmtInt(id)+"/content", nil, cookie, "")
 	if w.Code != 200 || !strings.Contains(w.Body.String(), "isi untuk admin") || !strings.Contains(w.Body.String(), `"user_email":"dev@test"`) ||
 		!strings.Contains(w.Body.String(), `"expires_at"`) {

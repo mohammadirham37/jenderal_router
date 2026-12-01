@@ -1187,11 +1187,11 @@ func (a *App) handleExportLogs(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "text/csv; charset=utf-8")
 	w.Header().Set("Content-Disposition", "attachment; filename=jenderalrouter-logs.csv")
 	cw := csv.NewWriter(w)
-	_ = cw.Write([]string{"ts", "user_id", "key_id", "requested_model", "provider", "model",
+	_ = cw.Write([]string{"ts", "user_id", "user_email", "key_id", "key_name", "requested_model", "provider", "model",
 		"status", "error_code", "latency_ms", "ttft_ms", "tokens_in", "tokens_out", "cost_usd", "attempts"})
 	for _, l := range logs {
 		_ = cw.Write(csvSafeRow([]string{
-			l["ts"], l["user_id"], l["key_id"], l["requested_model"], l["provider_name"], l["model_name"],
+			l["ts"], l["user_id"], l["user_email"], l["key_id"], l["key_name"], l["requested_model"], l["provider_name"], l["model_name"],
 			l["status"], l["error_code"], l["latency_ms"], l["ttft_ms"], l["tokens_in"], l["tokens_out"],
 			l["cost_usd"], l["attempts"],
 		}))

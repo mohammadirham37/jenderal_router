@@ -3,6 +3,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -11,33 +12,43 @@ import (
 // Isi prompt tidak disertakan — hanya penanda has_content; isinya diambil
 // lewat endpoint terpisah yang tercatat di audit (NFR-14).
 func (a *App) queryLogs(from, to, user, providerName, status string, limit int) ([]map[string]string, error) {
-	where := []string{"ts >= ?", "ts < ?"}
+	where := []string{"l.ts >= ?", "l.ts < ?"}
 	args := []any{from, to}
 	if user != "" {
-		where = append(where, "user_id = ?")
-		args = append(args, user)
+		// id persis atau potongan email
+		if _, err := strconv.ParseInt(user, 10, 64); err == nil {
+			where = append(where, "l.user_id = ?")
+			args = append(args, user)
+		} else {
+			where = append(where, "u.email LIKE ?")
+			args = append(args, "%"+user+"%")
+		}
 	}
 	if providerName != "" {
-		where = append(where, "provider_name = ?")
+		where = append(where, "l.provider_name = ?")
 		args = append(args, providerName)
 	}
 	if status != "" {
 		if strings.HasSuffix(status, "xx") && len(status) == 3 {
 			// pola "4xx"/"5xx"
 			prefix := status[:1]
-			where = append(where, "substr(CAST(status AS TEXT),1,1) = ?")
+			where = append(where, "substr(CAST(l.status AS TEXT),1,1) = ?")
 			args = append(args, prefix)
 		} else {
-			where = append(where, "CAST(status AS TEXT) = ?")
+			where = append(where, "CAST(l.status AS TEXT) = ?")
 			args = append(args, status)
 		}
 	}
-	query := `SELECT id, ts, COALESCE(CAST(user_id AS TEXT),''), COALESCE(CAST(key_id AS TEXT),''),
-		requested_model, provider_name, model_name, CAST(status AS TEXT), error_code,
-		CAST(latency_ms AS TEXT), CAST(ttft_ms AS TEXT), CAST(tokens_in AS TEXT), CAST(tokens_out AS TEXT),
-		CAST(cost_usd AS TEXT), CAST(attempts AS TEXT),
-		CASE WHEN content_debug != '' THEN 'true' ELSE '' END
-		FROM request_logs WHERE ` + strings.Join(where, " AND ") + ` ORDER BY id DESC LIMIT ?`
+	query := `SELECT l.id, l.ts, COALESCE(CAST(l.user_id AS TEXT),''), COALESCE(CAST(l.key_id AS TEXT),''),
+		l.requested_model, l.provider_name, l.model_name, CAST(l.status AS TEXT), l.error_code,
+		CAST(l.latency_ms AS TEXT), CAST(l.ttft_ms AS TEXT), CAST(l.tokens_in AS TEXT), CAST(l.tokens_out AS TEXT),
+		CAST(l.cost_usd AS TEXT), CAST(l.attempts AS TEXT),
+		CASE WHEN l.content_debug != '' THEN 'true' ELSE '' END,
+		COALESCE(u.email,''), COALESCE(u.role,''), COALESCE(k.name,''), COALESCE(k.prefix,'')
+		FROM request_logs l
+		LEFT JOIN users u ON u.id = l.user_id
+		LEFT JOIN api_keys k ON k.id = l.key_id
+		WHERE ` + strings.Join(where, " AND ") + ` ORDER BY l.id DESC LIMIT ?`
 	args = append(args, limit)
 	rows, err := a.st.DB.Query(query, args...)
 	if err != nil {
@@ -45,7 +56,8 @@ func (a *App) queryLogs(from, to, user, providerName, status string, limit int) 
 	}
 	defer rows.Close()
 	cols := []string{"id", "ts", "user_id", "key_id", "requested_model", "provider_name", "model_name",
-		"status", "error_code", "latency_ms", "ttft_ms", "tokens_in", "tokens_out", "cost_usd", "attempts", "has_content"}
+		"status", "error_code", "latency_ms", "ttft_ms", "tokens_in", "tokens_out", "cost_usd", "attempts", "has_content",
+		"user_email", "user_role", "key_name", "key_prefix"}
 	out := []map[string]string{}
 	for rows.Next() {
 		vals := make([]any, len(cols))

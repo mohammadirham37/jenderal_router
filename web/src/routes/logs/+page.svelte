@@ -41,7 +41,7 @@
 
 <div class="card" style="margin-bottom:14px">
 	<div class="row">
-		<input style="max-width:170px" bind:value={fUser} placeholder="{t('user')} (id)" />
+		<input style="max-width:200px" bind:value={fUser} placeholder="{t('user')} (email / id)" onkeydown={(e) => e.key === 'Enter' && load()} />
 		<input style="max-width:170px" bind:value={fProvider} placeholder={t('provider')} />
 		<select style="max-width:120px" bind:value={fStatus}>
 			<option value="">{t('status')}</option>
@@ -63,12 +63,28 @@
 	{:else}
 		<table>
 			<thead>
-				<tr><th>{t('time')}</th><th>{t('requested')}</th><th>{t('provider')}</th><th>{t('model')}</th><th>{t('status')}</th><th>{t('latency')}</th><th>TTFT</th><th>{t('tokens')}</th><th>{t('cost')}</th><th>{t('attempts')}</th><th>Isi</th></tr>
+				<tr><th>{t('time')}</th><th>{t('user')}</th><th>{t('requested')}</th><th>{t('provider')}</th><th>{t('model')}</th><th>{t('status')}</th><th>{t('latency')}</th><th>TTFT</th><th>{t('tokens')}</th><th>{t('cost')}</th><th>{t('attempts')}</th><th>Isi</th></tr>
 			</thead>
 			<tbody>
 				{#each logs as l (l.id)}
 					<tr>
 						<td class="mono">{fmtTs(l.ts)}</td>
+						<td class="who">
+							{#if l.user_email}
+								<button class="link-user" title="Saring log user ini" onclick={() => { fUser = l.user_id; load(); }}>{l.user_email}</button>
+							{:else if l.user_id}
+								<span class="muted">user #{l.user_id} (dihapus)</span>
+							{:else}
+								<span class="muted">—</span>
+							{/if}
+							<div class="src">
+								{#if l.key_id}
+									<span class="chip api" title="API key {l.key_prefix}…">API · {l.key_name || l.key_prefix || 'key #' + l.key_id}</span>
+								{:else}
+									<span class="chip chat">Chat</span>
+								{/if}
+							</div>
+						</td>
 						<td class="mono">{l.requested_model}</td>
 						<td>{l.provider_name}</td>
 						<td class="mono">{l.model_name}</td>
@@ -85,7 +101,7 @@
 						</td>
 					</tr>
 				{:else}
-					<tr><td colspan="11" class="muted">{t('no_data')}</td></tr>
+					<tr><td colspan="12" class="muted">{t('no_data')}</td></tr>
 				{/each}
 			</tbody>
 		</table>
@@ -93,3 +109,18 @@
 </div>
 
 {#if openLog}<LogContentModal logId={openLog} onclose={() => (openLog = null)} />{/if}
+
+<style>
+	.who { max-width: 220px; }
+	.link-user {
+		all: unset; cursor: pointer; font-weight: 600; word-break: break-all; color: var(--text);
+	}
+	.link-user:hover { color: var(--accent-2); text-decoration: underline; }
+	.src { margin-top: 3px; }
+	.chip {
+		display: inline-block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+		font-size: 11px; font-weight: 600; padding: 1px 7px; border-radius: 999px; vertical-align: middle;
+	}
+	.chip.api { color: #0ea5e9; background: color-mix(in srgb, #0ea5e9 14%, transparent); }
+	.chip.chat { color: #10b981; background: color-mix(in srgb, #10b981 14%, transparent); }
+</style>
