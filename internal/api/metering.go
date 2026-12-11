@@ -52,7 +52,9 @@ func errModelNotInPass(model string) *apigate.APIError {
 
 // reservePass memesan satu request untuk user prabayar.
 func (a *App) reservePass(ac *apigate.AuthContext, model string) (*passMeter, *apigate.APIError) {
-	id, err := a.st.ReservePassRequest(ac.User.ID, meterModelNames(a.st, model), time.Now())
+	now := time.Now()
+	a.ensureFreePass(ac.User, now)
+	id, err := a.st.ReservePassRequest(ac.User.ID, meterModelNames(a.st, model), now)
 	switch {
 	case err == nil:
 		return &passMeter{st: a.st, passID: id}, nil
@@ -87,7 +89,9 @@ func (a *App) passModelFilter(ac *apigate.AuthContext) func(names ...string) boo
 	if !isPrepaid(ac) {
 		return nil
 	}
-	passes, _ := a.st.ActivePasses(ac.User.ID, time.Now())
+	now := time.Now()
+	a.ensureFreePass(ac.User, now)
+	passes, _ := a.st.ActivePasses(ac.User.ID, now)
 	return func(names ...string) bool {
 		for _, p := range passes {
 			if p.Covers(names...) {

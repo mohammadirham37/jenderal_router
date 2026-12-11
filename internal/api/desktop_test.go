@@ -156,6 +156,7 @@ func TestDesktopLoginValidatesParams(t *testing.T) {
 
 func TestDesktopPKCEExchange(t *testing.T) {
 	app, st, _ := appTestEnv(t)
+	noFreeTier(t, st)
 	setGoogleCreds(t, st)
 	fakeGoogle(t, &googleProfile{Email: "baru@gmail.com", EmailVerified: true, Name: "Pengguna Baru"})
 	h := app.Handler()
@@ -300,6 +301,7 @@ func meterEnv(t *testing.T, upstreamStatus *atomic.Int32) (*App, *store.Store, *
 	}))
 	t.Cleanup(mock.Close)
 	seedMockProvider(t, st, "Mock", "mk", mock.URL)
+	noFreeTier(t, st)
 	u, tok := prepaidKey(t, st, "meter@gmail.com")
 	return app, st, u, tok
 }
@@ -497,6 +499,7 @@ func postWebhook(t *testing.T, h http.Handler, body []byte, ts int64, sig string
 
 func TestSumopodWebhookPaidIdempotent(t *testing.T) {
 	app, st, _ := appTestEnv(t)
+	noFreeTier(t, st)
 	setEncrypted(t, st, settingSumopodWebhookSecret, testWebhookSecret())
 	u, tok := prepaidKey(t, st, "bayar@gmail.com")
 	plan, _ := st.GetPlanByCode("daily-400")

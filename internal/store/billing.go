@@ -553,3 +553,26 @@ func splitList(s string) []string {
 	}
 	return out
 }
+
+// FreeDailyPlanCode kode pass free tier harian JenderalCode Cloud.
+const FreeDailyPlanCode = "free-daily"
+
+// EnsureFreeDailyPass memastikan user punya pass gratis untuk hari ini
+// (00:00–24:00 di zona loc). Idempoten: indeks unik parsial
+// idx_passes_free_daily mencegah pass kedua di hari yang sama, juga saat
+// dipanggil bersamaan. requests <= 0 = free tier mati.
+func (s *Store) EnsureFreeDailyPass(userID int64, requests int, costCap float64, models []string, loc *time.Location, now time.Time) error {
+	if requests <= 0 || len(models) == 0 {
+		return nil
+	}
+	if loc == nil {
+		loc = time.UTC
+	}
+	l := now.In(loc)
+	start := time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, loc)
+	end := start.AddDate(0, 0, 1)
+	_, err := s.DB.Exec(`INSERT OR IGNORE INTO passes (user_id, plan_code, plan_name, requests_total, cost_cap_usd, models, starts_at, expires_at)
+		VALUES (?,?,?,?,?,?,?,?)`, userID, FreeDailyPlanCode, "Gratis harian", requests, costCap,
+		strings.Join(models, ","), BillingTime(start), BillingTime(end))
+	return err
+}

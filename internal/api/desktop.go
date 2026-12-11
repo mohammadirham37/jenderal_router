@@ -372,6 +372,7 @@ type passView struct {
 
 // desktopAccount objek Account (spesifikasi §3) — tanpa batas biaya.
 func (a *App) desktopAccount(u *store.User, now time.Time) (map[string]any, error) {
+	a.ensureFreePass(u, now)
 	passes, err := a.st.ActivePasses(u.ID, now)
 	if err != nil {
 		return nil, err

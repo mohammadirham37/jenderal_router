@@ -21,6 +21,13 @@ model lewat API `/v1` biasa dengan token perangkat.
   semua; `cost_cap_usd = 0` = tanpa batas biaya).
 - **Pass**: dibuat saat order lunas, berlaku `duration_hours` sejak pembayaran.
   Pass bertumpuk; request memakai pass aktif yang paling cepat kedaluwarsa.
+- **Free tier harian**: tiap user prepaid otomatis mendapat pass `free-daily`
+  ("Gratis harian") untuk hari ini (00:00–24:00 zona `JR_TZ`), dibuat saat
+  pertama dibutuhkan (`/api/desktop/account`, `/v1/models`, inferensi).
+  Jumlahnya dari setting `cloud_free_daily_requests` (bawaan 100, `0` = mati;
+  berlaku mulai pass hari berikutnya), model `irham-model-flash`, batas biaya
+  tersembunyi sebanding paket berbayar (US$0,45 / 400 request). Satu pass per
+  user per hari dijamin indeks unik parsial `idx_passes_free_daily`.
 
 ## Metering (`/v1/chat/completions`, `/v1/messages`)
 
