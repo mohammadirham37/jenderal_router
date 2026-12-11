@@ -33,6 +33,7 @@ type App struct {
 	localGate *localGate
 	search    websearch.Searcher // tool web_search chat
 	runs      *runManager        // run agen chat server-side
+	devices   *deviceGuard       // satu akun free tier, satu perangkat
 	mux       *http.ServeMux
 }
 
@@ -64,8 +65,9 @@ func NewApp(cfg *config.Config) (*App, error) {
 		search: websearch.Cached(websearch.New(websearch.Config{
 			SearXNGURL: cfg.SearXNGURL, BraveAPIKey: cfg.BraveAPIKey, TavilyAPIKey: cfg.TavilyAPIKey,
 		}, provider.NewPublicHTTPClient(20*time.Second)), 15*time.Minute, 512),
-		runs: newRunManager(),
-		mux:  http.NewServeMux(),
+		runs:    newRunManager(),
+		devices: newDeviceGuard(),
+		mux:     http.NewServeMux(),
 	}
 	a.routes()
 	return a, nil

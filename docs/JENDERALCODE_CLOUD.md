@@ -27,7 +27,16 @@ model lewat API `/v1` biasa dengan token perangkat.
   Jumlahnya dari setting `cloud_free_daily_requests` (bawaan 100, `0` = mati;
   berlaku mulai pass hari berikutnya), model `irham-model-flash`, batas biaya
   tersembunyi sebanding paket berbayar (US$0,45 / 400 request). Satu pass per
-  user per hari dijamin indeks unik parsial `idx_passes_free_daily`.
+  user per hari dijamin indeks unik parsial `idx_passes_free_daily`. Email
+  Unsoed (`@unsoed.ac.id`, `@mhs.unsoed.ac.id`) memakai
+  `cloud_free_daily_requests_unsoed` (bawaan 400).
+- **Satu akun, satu perangkat** (`internal/api/deviceguard.go`): bila akun
+  tanpa pass berbayar tersisa mengirim prompt dari token perangkat lain saat
+  perangkat sebelumnya masih aktif (request mulai/selesai < 2 menit lalu),
+  perangkat yang datang belakangan dikeluarkan: token dicabut (cache gate
+  ikut dibersihkan) dan request dijawab 401 `device_conflict` berisi
+  peringatan. Perangkat yang sedang bekerja tidak terganggu. Email Unsoed dan
+  akun dengan pass berbayar dikecualikan. Status di memori (hilang saat restart).
 
 ## Metering (`/v1/chat/completions`, `/v1/messages`)
 

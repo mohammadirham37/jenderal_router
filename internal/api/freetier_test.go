@@ -104,7 +104,7 @@ func TestFreeDailySettingValidated(t *testing.T) {
 	if w := dashReq(app, "PUT", "/api/admin/settings", map[string]string{settingCloudFreeDaily: "50"}, cookie, csrf); w.Code != 200 {
 		t.Fatalf("nilai sah ditolak: %d %s", w.Code, w.Body.String())
 	}
-	if n := app.cloudFreeDailyRequests(); n != 50 {
+	if n := app.cloudFreeDailyRequests("x@gmail.com"); n != 50 {
 		t.Fatalf("setting tidak terbaca: %d", n)
 	}
 }

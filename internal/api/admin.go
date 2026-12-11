@@ -1282,7 +1282,7 @@ var settingKeys = map[string]bool{
 	settingLogContent: true, // "true" = catat isi semua request API (7 hari)
 	// pembayaran JenderalCode Cloud; api_key & webhook_secret terenkripsi
 	settingSumopodBaseURL: true, settingSumopodAPIKey: true, settingSumopodWebhookSecret: true,
-	settingCloudFreeDaily: true, // free tier harian (request/hari, "0" = mati)
+	settingCloudFreeDaily: true, settingCloudFreeDailyUnsoed: true, // free tier harian (request/hari, "0" = mati)
 }
 
 func isSecretSetting(k string) bool {
@@ -1326,9 +1326,9 @@ func (a *App) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 		} else {
 			logged[k] = v
 		}
-		if k == settingCloudFreeDaily && v != "" {
+		if (k == settingCloudFreeDaily || k == settingCloudFreeDailyUnsoed) && v != "" {
 			if n, err := strconv.Atoi(strings.TrimSpace(v)); err != nil || n < 0 || n > 100000 {
-				writeJSON(w, 400, map[string]string{"error": "cloud_free_daily_requests harus angka 0–100000"})
+				writeJSON(w, 400, map[string]string{"error": k + " harus angka 0–100000"})
 				return
 			}
 		}

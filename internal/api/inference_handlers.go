@@ -429,7 +429,11 @@ func (a *App) writeGateError(w http.ResponseWriter, inbound translate.Format, e 
 	if e.Type != "" {
 		// error paket prabayar (402): tipe eksplisit di kedua format
 		if inbound == translate.FormatAnthropic {
-			_, _ = w.Write(translate.RenderAnthropicError("billing_error", e.Message))
+			t := "billing_error"
+			if e.Status != http.StatusPaymentRequired {
+				t = translate.MapStatusToAnthropicErrorType(e.Status)
+			}
+			_, _ = w.Write(translate.RenderAnthropicError(t, e.Message))
 			return
 		}
 		_, _ = w.Write([]byte(jsonCompact(map[string]any{
