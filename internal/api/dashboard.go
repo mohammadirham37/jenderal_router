@@ -133,6 +133,7 @@ func (a *App) routesDashboard() {
 	a.mux.HandleFunc("GET /desktop/login", a.handleDesktopLogin)
 	a.mux.HandleFunc("POST /api/desktop/token", a.handleDesktopToken)
 	a.mux.HandleFunc("GET /api/desktop/account", a.desktopAuth(a.handleDesktopAccount))
+	a.mux.HandleFunc("GET /api/desktop/usage", a.desktopAuth(a.handleDesktopUsage))
 	a.mux.HandleFunc("GET /api/desktop/plans", a.desktopAuth(a.handleDesktopPlans))
 	a.mux.HandleFunc("GET /api/desktop/orders", a.desktopAuth(a.handleDesktopListOrders))
 	a.mux.HandleFunc("POST /api/desktop/orders", a.desktopAuth(a.handleDesktopCreateOrder))

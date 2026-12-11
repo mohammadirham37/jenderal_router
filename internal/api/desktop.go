@@ -36,6 +36,7 @@ import (
 	"github.com/jenderal/jenderalrouter/internal/apigate"
 	"github.com/jenderal/jenderalrouter/internal/crypto"
 	"github.com/jenderal/jenderalrouter/internal/store"
+	"github.com/jenderal/jenderalrouter/internal/usage"
 )
 
 const (
@@ -414,6 +415,17 @@ func (a *App) handleDesktopAccount(w http.ResponseWriter, r *http.Request, ac *a
 		return
 	}
 	writeJSON(w, http.StatusOK, acct)
+}
+
+// handleDesktopUsage GET /api/desktop/usage — riwayat pemakaian bulan ini
+// (per hari dan per model, tanpa biaya).
+func (a *App) handleDesktopUsage(w http.ResponseWriter, r *http.Request, ac *apigate.AuthContext) {
+	m, err := usage.UserMonth(a.st, ac.User.ID, time.Now())
+	if err != nil {
+		desktopError(w, http.StatusInternalServerError, "server_error", "gagal memuat pemakaian")
+		return
+	}
+	writeJSON(w, http.StatusOK, m)
 }
 
 func (a *App) handleDesktopPlans(w http.ResponseWriter, r *http.Request, ac *apigate.AuthContext) {

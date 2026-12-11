@@ -698,3 +698,53 @@ func TestSumopodSettingsEncrypted(t *testing.T) {
 		t.Fatalf("GET settings membocorkan secret: %s", w.Body.String())
 	}
 }
+
+func TestDesktopUsageMonth(t *testing.T) {
+	app, st, _ := appTestEnv(t)
+	u, tok := prepaidKey(t, st, "usage@gmail.com")
+	other, _ := prepaidKey(t, st, "other@gmail.com")
+	now := time.Now().UTC()
+	ins := func(uid int64, ts time.Time, status int) {
+		if _, err := st.DB.Exec(`INSERT INTO request_logs (ts, user_id, requested_model, status, tokens_in, tokens_out, cost_usd) VALUES (?,?,?,?,?,?,?)`,
+			ts.Format(time.RFC3339Nano), uid, "irham-model-flash", status, 100, 50, 0.123); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ins(u.ID, now.Add(-time.Minute), 200)
+	ins(u.ID, now.Add(-2*time.Minute), 500)
+	ins(u.ID, now.AddDate(0, -2, 0), 200) // bulan lalu: tidak dihitung
+	ins(other.ID, now.Add(-time.Minute), 200)
+
+	w := doJSON(t, app.Handler(), "GET", "/api/desktop/usage", tok, nil)
+	if w.Code != 200 {
+		t.Fatalf("usage: %d %s", w.Code, w.Body.String())
+	}
+	if strings.Contains(w.Body.String(), "cost") {
+		t.Fatalf("biaya bocor: %s", w.Body.String())
+	}
+	var m struct {
+		Days []struct {
+			Date     string
+			Requests int64
+		} `json:"days"`
+		Models []struct {
+			Model    string
+			Requests int64
+		} `json:"models"`
+		Totals struct {
+			Requests, Errors, TokensIn int64
+		} `json:"totals"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &m); err != nil {
+		t.Fatal(err)
+	}
+	if m.Totals.Requests != 2 || m.Totals.Errors != 1 {
+		t.Fatalf("totals = %+v", m.Totals)
+	}
+	if len(m.Days) == 0 || len(m.Days) > 31 || len(m.Models) != 1 || m.Models[0].Requests != 2 {
+		t.Fatalf("days=%d models=%+v", len(m.Days), m.Models)
+	}
+	if w := doJSON(t, app.Handler(), "GET", "/api/desktop/usage", "", nil); w.Code != 401 {
+		t.Fatalf("tanpa token: %d", w.Code)
+	}
+}

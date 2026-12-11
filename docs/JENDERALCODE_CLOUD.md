@@ -30,6 +30,10 @@ model lewat API `/v1` biasa dengan token perangkat.
   user per hari dijamin indeks unik parsial `idx_passes_free_daily`. Email
   Unsoed (`@unsoed.ac.id`, `@mhs.unsoed.ac.id`) memakai
   `cloud_free_daily_requests_unsoed` (bawaan 400).
+- **Riwayat pemakaian**: `GET /api/desktop/usage` memberi pemakaian bulan
+  berjalan (zona `JR_TZ`) per hari dan per model dari `request_logs`: jumlah
+  request, error, token masuk/keluar. Biaya tidak ikut. Riwayat bergantung pada
+  `JR_LOG_RETENTION_DAYS` (bawaan 0 = simpan selamanya).
 - **Satu akun, satu perangkat** (`internal/api/deviceguard.go`): bila akun
   tanpa pass berbayar tersisa mengirim prompt dari token perangkat lain saat
   perangkat sebelumnya masih aktif (request mulai/selesai < 2 menit lalu),
