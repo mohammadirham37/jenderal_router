@@ -636,6 +636,11 @@ func TestDesktopCreateOrderFlow(t *testing.T) {
 	defer srv.Close()
 	_ = st.SetSetting(settingSumopodBaseURL, srv.URL)
 	setEncrypted(t, st, settingSumopodAPIKey, "kunci-uji")
+	// API key saja belum cukup: tanpa webhook secret pembayaran tak bisa diverifikasi
+	if w := doJSON(t, h, "POST", "/api/desktop/orders", tok, body); w.Code != 503 || calls.Load() != 0 {
+		t.Fatalf("tanpa webhook secret: %d, SumoPod dipanggil %d kali", w.Code, calls.Load())
+	}
+	setEncrypted(t, st, settingSumopodWebhookSecret, testWebhookSecret())
 
 	if w := doJSON(t, h, "POST", "/api/desktop/orders", tok, []byte(`{"plan_code":"tidak-ada"}`)); w.Code != 409 || errCode(t, w) != "plan_unavailable" {
 		t.Fatalf("paket tak dikenal: %d", w.Code)

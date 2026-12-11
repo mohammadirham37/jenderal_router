@@ -472,7 +472,9 @@ func (a *App) handleDesktopCreateOrder(w http.ResponseWriter, r *http.Request, a
 		return
 	}
 	cfg := a.sumopodConfig()
-	if cfg.APIKey == "" {
+	// Tanpa webhook secret pembayaran tidak akan pernah terverifikasi: user
+	// sudah membayar tapi paketnya tidak aktif. Jangan terima order dulu.
+	if cfg.APIKey == "" || cfg.WebhookSecret == "" {
 		desktopError(w, http.StatusServiceUnavailable, "payment_unavailable", "pembayaran belum dikonfigurasi")
 		return
 	}
