@@ -20,15 +20,23 @@ func newPrepaidUser(t *testing.T, s *Store, email string) *User {
 	return u
 }
 
-func TestMigrationSeedsDailyPlanAndDefaults(t *testing.T) {
+func TestMigrationSeedsPlansAndDefaults(t *testing.T) {
 	s := newTestStore(t)
-	p, err := s.GetPlanByCode("daily-400")
-	if err != nil {
-		t.Fatalf("paket seed tidak ada: %v", err)
+	old, err := s.GetPlanByCode("daily-400")
+	if err != nil || old.Active {
+		t.Fatalf("paket harian harus ada tapi tidak dijual: %+v %v", old, err)
 	}
-	if p.Name != "Harian 400" || p.PriceIDR != 10000 || p.Requests != 400 || p.DurationHours != 24 ||
-		p.CostCapUSD != 0.45 || !p.Active || len(p.Models) != 1 || p.Models[0] != "irham-model-flash" {
-		t.Fatalf("paket seed = %+v", p)
+	p, err := s.GetPlanByCode("monthly-400")
+	if err != nil {
+		t.Fatalf("paket bulanan tidak ada: %v", err)
+	}
+	if p.Name != "Bulanan" || p.PriceIDR != 25000 || p.Requests != 400 || p.DurationHours != 720 || p.WindowHours != 5 ||
+		p.CostCapUSD != 0 || !p.Active || len(p.Models) != 1 || p.Models[0] != "irham-model-flash" {
+		t.Fatalf("paket bulanan = %+v", p)
+	}
+	plans, _ := s.ListActivePlans()
+	if len(plans) != 1 || plans[0].Code != "monthly-400" {
+		t.Fatalf("paket dijual = %+v", plans)
 	}
 	u, err := s.CreateUser("lama@test", "Sandi-Kuat-123", RoleMember)
 	if err != nil {
@@ -278,5 +286,73 @@ func TestDesktopAuthCodeSingleUseAndExpiry(t *testing.T) {
 	}
 	if _, err := s.ConsumeDesktopAuthCode("tidak-ada", now); !errors.Is(err, ErrCodeInvalid) {
 		t.Fatalf("kode tak dikenal harus ditolak, dapat %v", err)
+	}
+}
+
+func TestWindowPassResetsAfterWindow(t *testing.T) {
+	s := newTestStore(t)
+	u := newPrepaidUser(t, s, "jendela@test")
+	t0 := time.Now().UTC().Truncate(time.Second)
+	if err := s.EnsureFreePass(u.ID, 2, 5, []string{"m"}, t0); err != nil {
+		t.Fatal(err)
+	}
+	reserve := func(at time.Time) error {
+		_, err := s.ReservePassRequest(u.ID, []string{"m"}, at)
+		return err
+	}
+	// jendela mulai dari request pertama, bukan dari pembuatan pass
+	if err := reserve(t0.Add(time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := reserve(t0.Add(2 * time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if err := reserve(t0.Add(3 * time.Hour)); err != ErrNoActivePass {
+		t.Fatalf("jatah jendela habis harus ErrNoActivePass, dapat %v", err)
+	}
+	ps, _ := s.ActivePasses(u.ID, t0.Add(3*time.Hour))
+	if len(ps) != 1 || ps[0].RequestsLeft() != 0 || !ps[0].WindowEndsAt().Equal(t0.Add(6*time.Hour)) {
+		t.Fatalf("pass di jendela habis = %+v ends=%v", ps, ps[0].WindowEndsAt())
+	}
+	// setelah 5 jam sejak request pertama: jatah penuh lagi
+	ps, _ = s.ActivePasses(u.ID, t0.Add(6*time.Hour))
+	if ps[0].RequestsLeft() != 2 || !ps[0].WindowEndsAt().IsZero() {
+		t.Fatalf("pass setelah jendela = %+v", ps[0])
+	}
+	if err := reserve(t0.Add(6 * time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	ps, _ = s.ActivePasses(u.ID, t0.Add(6*time.Hour))
+	if ps[0].RequestsUsed != 1 || !ps[0].WindowEndsAt().Equal(t0.Add(11*time.Hour)) {
+		t.Fatalf("jendela baru = %+v", ps[0])
+	}
+	// request gagal dikembalikan
+	if err := s.ReleasePassRequest(ps[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s.GetPass(ps[0].ID); p.RequestsUsed != 0 {
+		t.Fatalf("release = %+v", p)
+	}
+}
+
+func TestPaidWindowPassFromOrder(t *testing.T) {
+	s := newTestStore(t)
+	u := newPrepaidUser(t, s, "bulanan@test")
+	plan, _ := s.GetPlanByCode("monthly-400")
+	now := time.Now().UTC().Truncate(time.Second)
+	o, err := s.CreatePendingOrder(u.ID, plan, now, 15*time.Minute, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o.WindowHours != 5 {
+		t.Fatalf("order window = %d", o.WindowHours)
+	}
+	if _, err := s.MarkOrderPaid(o.ID, 25000, "pay", now); err != nil {
+		t.Fatal(err)
+	}
+	ps, _ := s.ActivePasses(u.ID, now.Add(time.Minute))
+	if len(ps) != 1 || ps[0].WindowHours != 5 || ps[0].RequestsTotal != 400 ||
+		ps[0].ExpiresAt != BillingTime(now.Add(720*time.Hour)) {
+		t.Fatalf("pass bulanan = %+v", ps)
 	}
 }

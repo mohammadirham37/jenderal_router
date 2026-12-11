@@ -72,7 +72,7 @@ func errDeviceConflict() *apigate.APIError {
 		Message: deviceConflictMessage}
 }
 
-// hasPaidPass true bila user punya pass berbayar (bukan free-daily) yang
+// hasPaidPass true bila user punya pass berbayar (bukan free tier) yang
 // masih bisa dipakai.
 func (a *App) hasPaidPass(userID int64, now time.Time) bool {
 	passes, err := a.st.ActivePasses(userID, now)
@@ -80,7 +80,7 @@ func (a *App) hasPaidPass(userID int64, now time.Time) bool {
 		return true // jangan mengeluarkan orang karena galat DB
 	}
 	for _, p := range passes {
-		if p.PlanCode != store.FreeDailyPlanCode && p.RequestsLeft() > 0 {
+		if !p.IsFreePass() && p.RequestsLeft() > 0 {
 			return true
 		}
 	}

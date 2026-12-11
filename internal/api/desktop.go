@@ -369,6 +369,12 @@ type passView struct {
 	StartsAt      string   `json:"starts_at"`
 	ExpiresAt     string   `json:"expires_at"`
 	Exhausted     bool     `json:"exhausted"`
+	// WindowHours > 0: requests_total/requests_used berlaku per jendela
+	// sekian jam; WindowResetsAt = kapan jatah penuh lagi (null bila
+	// jendela belum berjalan).
+	WindowHours    int     `json:"window_hours"`
+	WindowResetsAt *string `json:"window_resets_at"`
+	Free           bool    `json:"free"`
 }
 
 // desktopAccount objek Account (spesifikasi §3) — tanpa batas biaya.
@@ -382,13 +388,29 @@ func (a *App) desktopAccount(u *store.User, now time.Time) (map[string]any, erro
 	left := 0
 	var latest string
 	for _, p := range passes {
-		views = append(views, passView{
+		v := passView{
 			ID: p.ID, PlanCode: p.PlanCode, PlanName: p.PlanName,
 			RequestsTotal: p.RequestsTotal, RequestsUsed: p.RequestsUsed, Models: p.Models,
 			StartsAt: p.StartsAt, ExpiresAt: p.ExpiresAt, Exhausted: p.CostExhausted(),
-		})
+			WindowHours: p.WindowHours, Free: p.IsFreePass(),
+		}
+		if end := p.WindowEndsAt(); !end.IsZero() {
+			t := store.BillingTime(end)
+			v.WindowResetsAt = &t
+		}
+		if v.Free && p.WindowHours > 0 {
+			// Pass free tidak kedaluwarsa; klien lama menampilkan
+			// expires_at sebagai "berlaku sampai", jadi isi dengan akhir
+			// jendela (atau jendela yang akan dimulai sekarang).
+			if v.WindowResetsAt != nil {
+				v.ExpiresAt = *v.WindowResetsAt
+			} else {
+				v.ExpiresAt = store.BillingTime(now.Add(time.Duration(p.WindowHours) * time.Hour))
+			}
+		}
+		views = append(views, v)
 		left += p.RequestsLeft()
-		if p.ExpiresAt > latest {
+		if !v.Free && p.ExpiresAt > latest {
 			latest = p.ExpiresAt
 		}
 	}

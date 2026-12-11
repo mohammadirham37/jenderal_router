@@ -167,9 +167,9 @@ sudo cloudflared service install`;
 	<input id="f-sp-key" type="password" bind:value={spKey} placeholder={spKeySet ? 'tersimpan — isi untuk mengganti' : 'API key project SumoPod'} autocomplete="off" />
 	<label for="f-sp-secret">Webhook signing secret</label>
 	<input id="f-sp-secret" type="password" bind:value={spSecret} placeholder={spSecretSet ? 'tersimpan — isi untuk mengganti' : 'whsec_…'} autocomplete="off" />
-	<label for="f-free-daily">Free tier: request gratis per hari (irham-model-flash, 0 = mati)</label>
+	<label for="f-free-daily">Free tier: request gratis per 5 jam (irham-model-flash, jendela mulai dari request pertama, 0 = mati)</label>
 	<input id="f-free-daily" type="number" min="0" max="100000" bind:value={freeDaily} />
-	<label for="f-free-daily-unsoed">Free tier email Unsoed (@unsoed.ac.id / @mhs.unsoed.ac.id): request gratis per hari</label>
+	<label for="f-free-daily-unsoed">Free tier email Unsoed (@unsoed.ac.id / @mhs.unsoed.ac.id): request gratis per 5 jam</label>
 	<input id="f-free-daily-unsoed" type="number" min="0" max="100000" bind:value={freeDailyUnsoed} />
 	<p class="muted" style="font-size:12px;margin-top:6px">Akun free tier non-Unsoed yang dipakai bersamaan di dua perangkat: perangkat yang datang belakangan dikeluarkan dengan peringatan.</p>
 	<div class="modal-actions" style="justify-content:flex-start;margin-top:12px">

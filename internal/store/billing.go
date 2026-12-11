@@ -123,18 +123,21 @@ type Plan struct {
 	PriceIDR      int64    `json:"price_idr"`
 	Requests      int      `json:"requests"`
 	DurationHours int      `json:"duration_hours"`
-	Models        []string `json:"models"`
-	CostCapUSD    float64  `json:"-"`
-	Active        bool     `json:"-"`
+	// WindowHours > 0: Requests adalah jatah per jendela sekian jam
+	// (bergulir, mulai dari request pertama), bukan total.
+	WindowHours int      `json:"window_hours"`
+	Models      []string `json:"models"`
+	CostCapUSD  float64  `json:"-"`
+	Active      bool     `json:"-"`
 }
 
-const planCols = `id, code, name, description, price_idr, requests, duration_hours, models, cost_cap_usd, active`
+const planCols = `id, code, name, description, price_idr, requests, duration_hours, window_hours, models, cost_cap_usd, active`
 
 func scanPlan(scan func(...any) error) (*Plan, error) {
 	p := &Plan{}
 	var models string
 	if err := scan(&p.ID, &p.Code, &p.Name, &p.Description, &p.PriceIDR, &p.Requests, &p.DurationHours,
-		&models, &p.CostCapUSD, &p.Active); err != nil {
+		&p.WindowHours, &models, &p.CostCapUSD, &p.Active); err != nil {
 		return nil, err
 	}
 	p.Models = splitList(models)
@@ -178,6 +181,7 @@ type Order struct {
 	PlanName         string
 	Requests         int
 	DurationHours    int
+	WindowHours      int
 	Models           string
 	CostCapUSD       float64
 	AmountIDR        int64
@@ -191,12 +195,12 @@ type Order struct {
 	PassID           sql.NullInt64
 }
 
-const orderCols = `id, user_id, plan_code, plan_name, requests, duration_hours, models, cost_cap_usd, amount_idr,
+const orderCols = `id, user_id, plan_code, plan_name, requests, duration_hours, window_hours, models, cost_cap_usd, amount_idr,
 	status, gateway_payment_id, qris, payment_url, expires_at, created_at, paid_at, pass_id`
 
 func scanOrder(scan func(...any) error) (*Order, error) {
 	o := &Order{}
-	err := scan(&o.ID, &o.UserID, &o.PlanCode, &o.PlanName, &o.Requests, &o.DurationHours, &o.Models,
+	err := scan(&o.ID, &o.UserID, &o.PlanCode, &o.PlanName, &o.Requests, &o.DurationHours, &o.WindowHours, &o.Models,
 		&o.CostCapUSD, &o.AmountIDR, &o.Status, &o.GatewayPaymentID, &o.QRIS, &o.PaymentURL,
 		&o.ExpiresAt, &o.CreatedAt, &o.PaidAt, &o.PassID)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -244,9 +248,9 @@ func (s *Store) CreatePendingOrder(userID int64, p *Plan, now time.Time, ttl tim
 	var id string
 	for attempt := 0; ; attempt++ {
 		id = newOrderID(now)
-		_, err = tx.Exec(`INSERT INTO orders (id, user_id, plan_code, plan_name, requests, duration_hours, models,
-			cost_cap_usd, amount_idr, status, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,'pending',?,?)`,
-			id, userID, p.Code, p.Name, p.Requests, p.DurationHours, strings.Join(p.Models, ","),
+		_, err = tx.Exec(`INSERT INTO orders (id, user_id, plan_code, plan_name, requests, duration_hours, window_hours, models,
+			cost_cap_usd, amount_idr, status, expires_at, created_at) VALUES (?,?,?,?,?,?,?,?,?,?,'pending',?,?)`,
+			id, userID, p.Code, p.Name, p.Requests, p.DurationHours, p.WindowHours, strings.Join(p.Models, ","),
 			p.CostCapUSD, p.PriceIDR, BillingTime(now.Add(ttl)), BillingTime(now))
 		if err == nil {
 			break
@@ -336,8 +340,9 @@ func (s *Store) MarkOrderPaid(id string, amountIDR int64, paymentID string, paid
 	starts := paidAt.UTC().Truncate(time.Second)
 	expires := starts.Add(time.Duration(o.DurationHours) * time.Hour)
 	res, err := tx.Exec(`INSERT INTO passes (user_id, order_id, plan_code, plan_name, requests_total, cost_cap_usd,
-		models, starts_at, expires_at) VALUES (?,?,?,?,?,?,?,?,?)`,
-		o.UserID, o.ID, o.PlanCode, o.PlanName, o.Requests, o.CostCapUSD, o.Models, BillingTime(starts), BillingTime(expires))
+		models, starts_at, expires_at, window_hours) VALUES (?,?,?,?,?,?,?,?,?,?)`,
+		o.UserID, o.ID, o.PlanCode, o.PlanName, o.Requests, o.CostCapUSD, o.Models, BillingTime(starts), BillingTime(expires),
+		o.WindowHours)
 	if err != nil {
 		return false, err
 	}
@@ -370,6 +375,29 @@ type Pass struct {
 	Models        []string
 	StartsAt      string
 	ExpiresAt     string
+	// WindowHours > 0: RequestsTotal adalah jatah per jendela dan
+	// RequestsUsed terpakai di jendela berjalan. ActivePasses sudah
+	// menormalkannya: jendela yang lewat dilaporkan RequestsUsed = 0 dan
+	// WindowStart kosong.
+	WindowHours int
+	WindowStart string
+}
+
+// WindowEndsAt akhir jendela berjalan (jatah penuh lagi), nol bila belum
+// ada jendela berjalan atau pass tanpa jendela.
+func (p *Pass) WindowEndsAt() time.Time {
+	if p.WindowHours <= 0 || p.WindowStart == "" {
+		return time.Time{}
+	}
+	return ParseBillingTime(p.WindowStart).Add(time.Duration(p.WindowHours) * time.Hour)
+}
+
+// normalizeWindow mengosongkan jendela yang sudah lewat.
+func (p *Pass) normalizeWindow(now time.Time) {
+	if p.WindowHours > 0 && p.WindowStart != "" && !now.Before(p.WindowEndsAt()) {
+		p.WindowStart = ""
+		p.RequestsUsed = 0
+	}
 }
 
 // CostExhausted true bila batas biaya tersembunyi sudah tercapai.
@@ -403,7 +431,7 @@ func (p *Pass) Covers(names ...string) bool {
 func (s *Store) ActivePasses(userID int64, now time.Time) ([]*Pass, error) {
 	ts := BillingTime(now)
 	rows, err := s.DB.Query(`SELECT id, user_id, plan_code, plan_name, requests_total, requests_used, cost_cap_usd,
-		cost_used_usd, models, starts_at, expires_at FROM passes
+		cost_used_usd, models, starts_at, expires_at, window_hours, window_start FROM passes
 		WHERE user_id = ? AND starts_at <= ? AND expires_at > ? ORDER BY expires_at, id`, userID, ts, ts)
 	if err != nil {
 		return nil, err
@@ -414,10 +442,11 @@ func (s *Store) ActivePasses(userID int64, now time.Time) ([]*Pass, error) {
 		p := &Pass{}
 		var models string
 		if err := rows.Scan(&p.ID, &p.UserID, &p.PlanCode, &p.PlanName, &p.RequestsTotal, &p.RequestsUsed,
-			&p.CostCapUSD, &p.CostUsedUSD, &models, &p.StartsAt, &p.ExpiresAt); err != nil {
+			&p.CostCapUSD, &p.CostUsedUSD, &models, &p.StartsAt, &p.ExpiresAt, &p.WindowHours, &p.WindowStart); err != nil {
 			return nil, err
 		}
 		p.Models = splitList(models)
+		p.normalizeWindow(now)
 		out = append(out, p)
 	}
 	return out, rows.Err()
@@ -428,9 +457,9 @@ func (s *Store) GetPass(id int64) (*Pass, error) {
 	p := &Pass{}
 	var models string
 	err := s.DB.QueryRow(`SELECT id, user_id, plan_code, plan_name, requests_total, requests_used, cost_cap_usd,
-		cost_used_usd, models, starts_at, expires_at FROM passes WHERE id = ?`, id).
+		cost_used_usd, models, starts_at, expires_at, window_hours, window_start FROM passes WHERE id = ?`, id).
 		Scan(&p.ID, &p.UserID, &p.PlanCode, &p.PlanName, &p.RequestsTotal, &p.RequestsUsed,
-			&p.CostCapUSD, &p.CostUsedUSD, &models, &p.StartsAt, &p.ExpiresAt)
+			&p.CostCapUSD, &p.CostUsedUSD, &models, &p.StartsAt, &p.ExpiresAt, &p.WindowHours, &p.WindowStart)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -472,10 +501,25 @@ func (s *Store) ReservePassRequest(userID int64, modelNames []string, now time.T
 			continue
 		}
 		covered = true
-		res, err := s.DB.Exec(`UPDATE passes SET requests_used = requests_used + 1
-			WHERE id = ? AND requests_used < requests_total
-			AND (cost_cap_usd <= 0 OR cost_used_usd < cost_cap_usd)
-			AND starts_at <= ? AND expires_at > ?`, p.ID, ts, ts)
+		var res sql.Result
+		if p.WindowHours > 0 {
+			// Jendela lewat (atau belum ada) → jendela baru mulai sekarang
+			// dengan request ini sebagai yang pertama. Semua ekspresi SET
+			// membaca nilai baris lama, jadi satu UPDATE tetap atomik.
+			cutoff := BillingTime(now.Add(-time.Duration(p.WindowHours) * time.Hour))
+			res, err = s.DB.Exec(`UPDATE passes SET
+				requests_used = CASE WHEN window_start = '' OR window_start <= ? THEN 1 ELSE requests_used + 1 END,
+				window_start  = CASE WHEN window_start = '' OR window_start <= ? THEN ? ELSE window_start END
+				WHERE id = ? AND requests_total > 0
+				AND (window_start = '' OR window_start <= ? OR requests_used < requests_total)
+				AND (cost_cap_usd <= 0 OR cost_used_usd < cost_cap_usd)
+				AND starts_at <= ? AND expires_at > ?`, cutoff, cutoff, ts, p.ID, cutoff, ts, ts)
+		} else {
+			res, err = s.DB.Exec(`UPDATE passes SET requests_used = requests_used + 1
+				WHERE id = ? AND requests_used < requests_total
+				AND (cost_cap_usd <= 0 OR cost_used_usd < cost_cap_usd)
+				AND starts_at <= ? AND expires_at > ?`, p.ID, ts, ts)
+		}
 		if err != nil {
 			return 0, err
 		}
@@ -554,25 +598,41 @@ func splitList(s string) []string {
 	return out
 }
 
-// FreeDailyPlanCode kode pass free tier harian JenderalCode Cloud.
+// FreeDailyPlanCode kode pass free tier harian lama (sebelum jendela 5 jam).
 const FreeDailyPlanCode = "free-daily"
 
-// EnsureFreeDailyPass memastikan user punya pass gratis untuk hari ini
-// (00:00–24:00 di zona loc). Idempoten: indeks unik parsial
-// idx_passes_free_daily mencegah pass kedua di hari yang sama, juga saat
-// dipanggil bersamaan. requests <= 0 = free tier mati.
-func (s *Store) EnsureFreeDailyPass(userID int64, requests int, costCap float64, models []string, loc *time.Location, now time.Time) error {
-	if requests <= 0 || len(models) == 0 {
-		return nil
+// FreePlanCode kode pass free tier JenderalCode Cloud: satu per user, tanpa
+// kedaluwarsa, jatah per jendela windowHours.
+const FreePlanCode = "free"
+
+// freePassExpiry "tidak pernah" untuk pass free.
+var freePassExpiry = time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
+
+// IsFreePass true untuk pass free tier (baru maupun harian lama).
+func (p *Pass) IsFreePass() bool { return p.PlanCode == FreePlanCode || p.PlanCode == FreeDailyPlanCode }
+
+// EnsureFreePass memastikan user punya pass free tier dengan jatah requests
+// per jendela windowHours jam. Idempoten (indeks unik parsial idx_passes_free).
+// Jatah mengikuti setting terbaru; penurunan di bawah yang sudah terpakai
+// menunggu jendela berikutnya. requests <= 0 = free tier mati (jatah 0).
+func (s *Store) EnsureFreePass(userID int64, requests, windowHours int, models []string, now time.Time) error {
+	if requests <= 0 || windowHours <= 0 || len(models) == 0 {
+		// Free tier mati: akhiri pass free (requests_total harus > 0).
+		_, err := s.DB.Exec(`UPDATE passes SET expires_at = ? WHERE user_id = ? AND plan_code = ? AND expires_at > ?`,
+			BillingTime(now), userID, FreePlanCode, BillingTime(now))
+		return err
 	}
-	if loc == nil {
-		loc = time.UTC
+	ml := strings.Join(models, ",")
+	exp := BillingTime(freePassExpiry)
+	if _, err := s.DB.Exec(`INSERT OR IGNORE INTO passes (user_id, plan_code, plan_name, requests_total, cost_cap_usd, models,
+		starts_at, expires_at, window_hours) VALUES (?,?,?,?,0,?,?,?,?)`, userID, FreePlanCode, "Gratis", requests, ml,
+		BillingTime(now.Add(-time.Minute)), exp, windowHours); err != nil {
+		return err
 	}
-	l := now.In(loc)
-	start := time.Date(l.Year(), l.Month(), l.Day(), 0, 0, 0, 0, loc)
-	end := start.AddDate(0, 0, 1)
-	_, err := s.DB.Exec(`INSERT OR IGNORE INTO passes (user_id, plan_code, plan_name, requests_total, cost_cap_usd, models, starts_at, expires_at)
-		VALUES (?,?,?,?,?,?,?,?)`, userID, FreeDailyPlanCode, "Gratis harian", requests, costCap,
-		strings.Join(models, ","), BillingTime(start), BillingTime(end))
+	_, err := s.DB.Exec(`UPDATE passes SET requests_total = ?, window_hours = ?, models = ?, expires_at = ?
+		WHERE user_id = ? AND plan_code = ?
+		AND (requests_total <> ? OR window_hours <> ? OR models <> ? OR expires_at <> ?)
+		AND requests_used <= ?`, requests, windowHours, ml, exp, userID, FreePlanCode,
+		requests, windowHours, ml, exp, requests)
 	return err
 }

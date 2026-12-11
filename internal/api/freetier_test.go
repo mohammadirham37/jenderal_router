@@ -25,24 +25,25 @@ func freePasses(t *testing.T, st *store.Store, userID int64, now time.Time) []*s
 	}
 	var out []*store.Pass
 	for _, p := range ps {
-		if p.PlanCode == store.FreeDailyPlanCode {
+		if p.PlanCode == store.FreePlanCode {
 			out = append(out, p)
 		}
 	}
 	return out
 }
 
-func TestFreeDailyPass(t *testing.T) {
+func TestFreeWindowPass(t *testing.T) {
 	var status atomic.Int32
 	status.Store(200)
 	app, st, u, tok := meterEnv(t, &status)
 	h := app.Handler()
-	_ = st.SetSetting(settingCloudFreeDaily, "") // bawaan: 100
+	_ = st.SetSetting(settingCloudFreeDaily, "") // bawaan: 100 per jendela
 
-	// akun memberi pass gratis hari ini, sekali saja
+	// akun memberi satu pass gratis, sekali saja
 	for i := 0; i < 3; i++ {
 		w := doJSON(t, h, "GET", "/api/desktop/account", tok, nil)
-		if w.Code != 200 || !strings.Contains(w.Body.String(), `"requests_left":100`) || strings.Contains(w.Body.String(), "cost") {
+		if w.Code != 200 || !strings.Contains(w.Body.String(), `"requests_left":100`) || strings.Contains(w.Body.String(), "cost") ||
+			!strings.Contains(w.Body.String(), `"window_hours":5`) || !strings.Contains(w.Body.String(), `"free":true`) {
 			t.Fatalf("account: %d %s", w.Code, w.Body.String())
 		}
 	}
@@ -52,14 +53,11 @@ func TestFreeDailyPass(t *testing.T) {
 		t.Fatalf("pass gratis = %d, mau 1", len(fp))
 	}
 	p := fp[0]
-	if p.RequestsTotal != 100 || p.CostCapUSD <= 0 || p.CostCapUSD > 0.2 || len(p.Models) != 1 || p.Models[0] != "irham-model-flash" {
+	if p.RequestsTotal != 100 || p.CostCapUSD != 0 || p.WindowHours != 5 || len(p.Models) != 1 || p.Models[0] != "irham-model-flash" {
 		t.Fatalf("pass gratis = %+v", p)
 	}
-	// berlaku tepat satu hari kalender di zona JR_TZ
-	loc := app.tzLocation()
-	s, e := store.ParseBillingTime(p.StartsAt).In(loc), store.ParseBillingTime(p.ExpiresAt).In(loc)
-	if s.Hour() != 0 || s.Minute() != 0 || e.Sub(s) != 24*time.Hour || !s.Before(now) || !e.After(now) {
-		t.Fatalf("periode pass gratis %s – %s", s, e)
+	if store.ParseBillingTime(p.ExpiresAt).Before(now.AddDate(10, 0, 0)) {
+		t.Fatalf("pass gratis harus tanpa kedaluwarsa: %s", p.ExpiresAt)
 	}
 
 	// model di luar free tier tetap ditolak (bukan 402)
@@ -67,11 +65,22 @@ func TestFreeDailyPass(t *testing.T) {
 		t.Fatalf("model di luar free tier: %d %s", w.Code, w.Body.String())
 	}
 
-	// besok: pass baru, yang lama kedaluwarsa
-	tomorrow := now.Add(24 * time.Hour)
-	app.ensureFreePass(u, tomorrow)
-	if got := freePasses(t, st, u.ID, tomorrow); len(got) != 1 || got[0].ID == p.ID {
-		t.Fatalf("pass gratis besok = %+v", got)
+	// setting berubah → jatah pass ikut berubah, tetap satu pass
+	_ = st.SetSetting(settingCloudFreeDaily, "150")
+	app.ensureFreePass(u, now)
+	if got := freePasses(t, st, u.ID, now); len(got) != 1 || got[0].ID != p.ID || got[0].RequestsTotal != 150 {
+		t.Fatalf("pass gratis setelah setting = %+v", got)
+	}
+	// "0" mematikan free tier; menyalakan lagi memulihkan pass yang sama
+	_ = st.SetSetting(settingCloudFreeDaily, "0")
+	app.ensureFreePass(u, now)
+	if got := freePasses(t, st, u.ID, now.Add(time.Second)); len(got) != 0 {
+		t.Fatalf("free tier mati tapi pass = %+v", got)
+	}
+	_ = st.SetSetting(settingCloudFreeDaily, "100")
+	app.ensureFreePass(u, now.Add(2*time.Second))
+	if got := freePasses(t, st, u.ID, now.Add(3*time.Second)); len(got) != 1 || got[0].ID != p.ID {
+		t.Fatalf("free tier nyala lagi: %+v", got)
 	}
 
 	// user standard tidak pernah mendapat pass gratis

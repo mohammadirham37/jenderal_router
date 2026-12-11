@@ -281,7 +281,8 @@ func TestDesktopPlansHideCostCap(t *testing.T) {
 	if strings.Contains(body, "cost") || strings.Contains(body, "0.45") {
 		t.Fatalf("batas biaya bocor: %s", body)
 	}
-	if !strings.Contains(body, `"code":"daily-400"`) || !strings.Contains(body, `"price_idr":10000`) {
+	if !strings.Contains(body, `"code":"monthly-400"`) || !strings.Contains(body, `"price_idr":25000`) ||
+		!strings.Contains(body, `"window_hours":5`) || strings.Contains(body, "daily-400") {
 		t.Fatalf("plans = %s", body)
 	}
 }
@@ -621,7 +622,7 @@ func TestDesktopCreateOrderFlow(t *testing.T) {
 	app, st, _ := appTestEnv(t)
 	u, tok := prepaidKey(t, st, "order@gmail.com")
 	h := app.Handler()
-	body := []byte(`{"plan_code":"daily-400"}`)
+	body := []byte(`{"plan_code":"monthly-400"}`)
 
 	// gateway belum dikonfigurasi → 503
 	if w := doJSON(t, h, "POST", "/api/desktop/orders", tok, body); w.Code != 503 || errCode(t, w) != "payment_unavailable" {
@@ -655,7 +656,7 @@ func TestDesktopCreateOrderFlow(t *testing.T) {
 	_ = json.Unmarshal(w.Body.Bytes(), &resp)
 	o := resp.Order
 	if o["status"] != "pending" || o["qris"] != "QRISPAYLOAD" || o["payment_url"] != "https://pay.example/9" ||
-		o["amount_idr"] != float64(10000) || o["paid_at"] != nil || !strings.HasPrefix(o["id"].(string), "JC-") {
+		o["amount_idr"] != float64(25000) || o["paid_at"] != nil || !strings.HasPrefix(o["id"].(string), "JC-") {
 		t.Fatalf("order = %v", o)
 	}
 	// daftar: qris tidak ikut

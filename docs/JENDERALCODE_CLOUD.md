@@ -15,21 +15,34 @@ model lewat API `/v1` biasa dengan token perangkat.
 - **Token perangkat**: API key `jr-…` dengan `kind = desktop`, bernama
   `JenderalCode Desktop · <nama perangkat>`. Dipakai untuk `/v1/*` dan
   `/api/desktop/*`; logout mencabutnya.
-- **Paket** (`plans`): seed `daily-400` — Rp10.000, 400 request, 24 jam, model
-  `irham-model-flash`, batas biaya tersembunyi US$0,45. Belum ada UI/API admin;
-  ubah langsung di tabel `plans` (kolom `models` = daftar dipisah koma, `*` =
-  semua; `cost_cap_usd = 0` = tanpa batas biaya).
+- **Jendela 5 jam**: pass dengan `window_hours > 0` (kolom di `plans`,
+  `orders`, `passes`; migrasi `0010_cloud_windows.sql`) memberi jatah
+  `requests` **per jendela**, bukan total. Jendela bergulir: dimulai oleh
+  request pertama (`passes.window_start`) dan habis `window_hours` jam
+  kemudian; request berikutnya membuka jendela baru dengan jatah penuh.
+  Pemesanan tetap satu `UPDATE` bersyarat (atomik). `window_hours = 0` =
+  perilaku lama (total selama pass berlaku).
+- **Paket** (`plans`): yang dijual `monthly-400` "Bulanan" — Rp25.000, 400
+  request per 5 jam, berlaku 30 hari (720 jam), model `irham-model-flash`,
+  tanpa batas biaya (model di server sendiri). `daily-400` (Rp10.000, 400
+  request/24 jam) tidak dijual lagi; pass yang sudah dibeli tetap berlaku.
+  Belum ada UI/API admin; ubah langsung di tabel `plans` (kolom `models` =
+  daftar dipisah koma, `*` = semua; `cost_cap_usd = 0` = tanpa batas biaya).
 - **Pass**: dibuat saat order lunas, berlaku `duration_hours` sejak pembayaran.
-  Pass bertumpuk; request memakai pass aktif yang paling cepat kedaluwarsa.
-- **Free tier harian**: tiap user prepaid otomatis mendapat pass `free-daily`
-  ("Gratis harian") untuk hari ini (00:00–24:00 zona `JR_TZ`), dibuat saat
-  pertama dibutuhkan (`/api/desktop/account`, `/v1/models`, inferensi).
-  Jumlahnya dari setting `cloud_free_daily_requests` (bawaan 100, `0` = mati;
-  berlaku mulai pass hari berikutnya), model `irham-model-flash`, batas biaya
-  tersembunyi sebanding paket berbayar (US$0,45 / 400 request). Satu pass per
-  user per hari dijamin indeks unik parsial `idx_passes_free_daily`. Email
-  Unsoed (`@unsoed.ac.id`, `@mhs.unsoed.ac.id`) memakai
-  `cloud_free_daily_requests_unsoed` (bawaan 400).
+  Pass bertumpuk; request memakai pass aktif yang paling cepat kedaluwarsa
+  (pass gratis paling akhir).
+- **Free tier**: tiap user prepaid otomatis mendapat satu pass `free`
+  ("Gratis", tanpa kedaluwarsa, jendela 5 jam), dibuat saat pertama
+  dibutuhkan (`/api/desktop/account`, `/v1/models`, inferensi). Jatah per
+  jendela dari setting `cloud_free_daily_requests` (nama lama; bawaan 100,
+  `0` = mati), langsung berlaku; email Unsoed (`@unsoed.ac.id`,
+  `@mhs.unsoed.ac.id`) memakai `cloud_free_daily_requests_unsoed` (bawaan
+  400). Model `irham-model-flash`, tanpa batas biaya. Indeks unik parsial
+  `idx_passes_free` menjamin satu pass per user. Pass `free-daily` lama
+  diakhiri oleh migrasi. Di `/api/desktop/account` pass berjendela membawa
+  `window_hours`, `window_resets_at` (null bila jendela belum berjalan) dan
+  `free`; `expires_at` pass gratis berisi akhir jendela (untuk klien lama),
+  dan `expires_at` akun tidak menghitung pass gratis.
 - **Riwayat pemakaian**: `GET /api/desktop/usage` memberi pemakaian bulan
   berjalan (zona `JR_TZ`) per hari dan per model dari `request_logs`: jumlah
   request, error, token masuk/keluar. Biaya tidak ikut. Riwayat bergantung pada
