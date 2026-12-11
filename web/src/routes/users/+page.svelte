@@ -43,6 +43,10 @@
 	];
 	const roleLabel = (r: string) => ROLES.find((x) => x.k === r)?.label ?? r;
 	let search = $state('');
+	// kelompok email: Unsoed (login web) vs non-Unsoed (umumnya akun JenderalCode Desktop)
+	const isUnsoed = (email: string) => /@(mhs\.)?unsoed\.ac\.id$/i.test(email.trim());
+	let fGroup = $state<'unsoed' | 'other' | ''>('unsoed');
+	const groupCount = $derived({ unsoed: rows.filter((r) => isUnsoed(r.user.email)).length, other: rows.filter((r) => !isUnsoed(r.user.email)).length });
 	let fRole = $state('');
 	let fStatus = $state('');
 	let sort = $state('recent');
@@ -59,6 +63,7 @@
 		const q = search.trim().toLowerCase();
 		const list = rows.filter((r) =>
 			(!q || r.user.email.toLowerCase().includes(q)) &&
+			(!fGroup || (fGroup === 'unsoed') === isUnsoed(r.user.email)) &&
 			(!fRole || r.user.role === fRole || (fRole === 'admin' && r.user.role === 'super_admin')) &&
 			(!fStatus || (fStatus === 'active' ? r.user.status === 'active' : r.user.status !== 'active'))
 		);
@@ -401,6 +406,11 @@
 
 <!-- ---------- daftar ---------- -->
 <div class="card list">
+	<div class="groups" role="tablist" aria-label="Kelompok user">
+		<button role="tab" aria-selected={fGroup === 'unsoed'} class:on={fGroup === 'unsoed'} onclick={() => (fGroup = 'unsoed')}>User Unsoed <b>{groupCount.unsoed}</b></button>
+		<button role="tab" aria-selected={fGroup === 'other'} class:on={fGroup === 'other'} onclick={() => (fGroup = 'other')}>Non-Unsoed <b>{groupCount.other}</b></button>
+		<button role="tab" aria-selected={!fGroup} class:on={!fGroup} onclick={() => (fGroup = '')}>Semua <b>{rows.length}</b></button>
+	</div>
 	<div class="toolbar">
 		<div class="search">
 			<Search size={15} />
@@ -433,7 +443,7 @@
 			<Search size={22} />
 			<b>Tidak ada user yang cocok</b>
 			<span class="muted small">Coba kata kunci lain atau hapus filter.</span>
-			<button class="btn ghost sm" onclick={() => { search = ''; fRole = ''; fStatus = ''; }}>Hapus filter</button>
+			<button class="btn ghost sm" onclick={() => { search = ''; fRole = ''; fStatus = ''; fGroup = ''; }}>Hapus filter</button>
 		</div>
 	{:else}
 		<div class="thead" aria-hidden="true">
@@ -514,7 +524,7 @@
 				</li>
 			{/each}
 		</ul>
-		<div class="foot muted small">Menampilkan {filtered.length} dari {rows.length} user · klik baris untuk melihat detail</div>
+		<div class="foot muted small">Menampilkan {filtered.length} dari {fGroup === 'unsoed' ? groupCount.unsoed + ' user Unsoed' : fGroup === 'other' ? groupCount.other + ' user non-Unsoed' : rows.length + ' user'} · klik baris untuk melihat detail</div>
 	{/if}
 </div>
 
@@ -763,6 +773,12 @@
 	.search input { all: unset; box-sizing: border-box; width: 100%; height: 36px; padding: 0 34px 0 34px; font-size: 13.5px; }
 	.clear { all: unset; position: absolute; right: 6px; width: 24px; height: 24px; border-radius: 6px; display: grid; place-items: center; cursor: pointer; color: var(--muted); }
 	.clear:hover { background: var(--surface-2); color: var(--text); }
+	.groups { display: flex; gap: 4px; padding: 10px 14px 0; border-bottom: 1px solid var(--border); }
+	.groups button { all: unset; cursor: pointer; padding: 8px 12px; font-size: 13px; font-weight: 650; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; white-space: nowrap; }
+	.groups button b { font-family: var(--mono); font-size: 11px; margin-left: 4px; opacity: .75; }
+	.groups button:hover { color: var(--text); }
+	.groups button.on { color: var(--text); border-bottom-color: var(--accent); }
+	.groups button:focus-visible { outline: 2px solid var(--accent); }
 	.seg { display: inline-flex; padding: 3px; border-radius: 10px; background: var(--surface-2); border: 1px solid var(--border); }
 	.seg button { all: unset; cursor: pointer; padding: 5px 10px; border-radius: 7px; font-size: 12.5px; font-weight: 650; color: var(--muted); white-space: nowrap; }
 	.seg button b { font-family: var(--mono); font-size: 11px; margin-left: 3px; opacity: .75; }
