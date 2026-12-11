@@ -1,7 +1,8 @@
 <script lang="ts">
-	// Promosi JenderalCode (code.jenderalcorp.com) — agen AI coding desktop yang
-	// bisa langsung memakai API key JenderalRouter (provider "Custom
-	// OpenAI-compatible"). variant: card (lengkap) | strip (ringkas).
+	// Promosi JenderalCode (code.jenderalcorp.com) — agen AI coding desktop.
+	// Cara termudah: masuk JenderalCode Cloud dengan Google (tanpa API key);
+	// API key JenderalRouter tetap bisa dipakai sebagai provider "Custom
+	// OpenAI-compatible". variant: card (lengkap) | strip (ringkas).
 	import { untrack } from 'svelte';
 	import { ArrowUpRight, ShieldCheck, History, Plug, X, Download } from '@lucide/svelte';
 
@@ -34,7 +35,7 @@
 			{@render mark(30)}
 			<div class="s-txt">
 				<b>JenderalCode</b> — agen AI yang menulis kode langsung di repo Anda, dan bertanya dulu sebelum bertindak.
-				<span class="muted">Gratis, bisa memakai API key JenderalRouter Anda.</span>
+				<span class="muted">Gratis: cukup masuk dengan Google, tanpa API key.</span>
 			</div>
 			<a class="s-cta" href={URL_JC} target="_blank" rel="noopener">Lihat <ArrowUpRight size={14} /></a>
 			{#if dismissKey}<button class="x" onclick={dismiss} aria-label="Sembunyikan promosi JenderalCode"><X size={14} /></button>{/if}
@@ -52,13 +53,13 @@
 			</div>
 			<p class="tag">Agen AI yang menulis kode langsung di repo Anda — <em>dan bertanya dulu sebelum bertindak.</em></p>
 			<ul class="feats">
-				<li><Plug size={15} /><span><b>Pakai API key JenderalRouter</b> — model yang tersedia untuk API di sini langsung bisa dipakai untuk coding.</span></li>
+				<li><Plug size={15} /><span><b>Masuk dengan Google</b> — JenderalCode Cloud langsung tersambung tanpa API key, dengan jatah request gratis setiap hari.</span></li>
 				<li><ShieldCheck size={15} /><span><b>Mode izin</b> Safe, Balanced, Full — Anda yang menentukan seberapa bebas agen bertindak.</span></li>
 				<li><History size={15} /><span><b>Checkpoint</b> sebelum file diubah, sehingga perubahan bisa dikembalikan.</span></li>
 			</ul>
 			<div class="ctas">
 				<a class="btn-jc" href={URL_JC} target="_blank" rel="noopener"><Download size={15} /> Unduh gratis</a>
-				{#if guideHref}<a class="link" href={guideHref}>Cara menyambungkan ke JenderalRouter <ArrowUpRight size={13} /></a>{/if}
+				{#if guideHref}<a class="link" href={guideHref}>Cara memakai JenderalCode <ArrowUpRight size={13} /></a>{/if}
 			</div>
 			<div class="os">macOS · Windows · Linux · lisensi MIT</div>
 		</aside>
