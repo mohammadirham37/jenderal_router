@@ -97,6 +97,16 @@ func (a *App) usageMe(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]string{"error": err.Error()})
 		return
 	}
+	today := map[string]any{
+		"requests":   mine.Requests,
+		"tokens_in":  mine.TokensIn,
+		"tokens_out": mine.TokensOut,
+	}
+	// JenderalCode Cloud (prabayar/token desktop): biaya upstream tidak
+	// pernah dikirim ke klien.
+	if !isPrepaid(ac) && ac.Key.Kind != store.KeyKindDesktop {
+		today["cost_usd"] = fmt.Sprintf("%.6f", mine.CostUSD)
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"key": map[string]any{
 			"id":     ac.Key.ID,
@@ -104,12 +114,7 @@ func (a *App) usageMe(w http.ResponseWriter, r *http.Request) {
 			"name":   ac.Key.Name,
 		},
 		"quotas": quotas,
-		"today": map[string]any{
-			"requests":   mine.Requests,
-			"tokens_in":  mine.TokensIn,
-			"tokens_out": mine.TokensOut,
-			"cost_usd":   fmt.Sprintf("%.6f", mine.CostUSD),
-		},
+		"today":  today,
 	})
 }
 

@@ -95,15 +95,24 @@ func (s *Store) CreatePrepaidUser(email, name string) (*User, error) {
 	return s.GetUser(id)
 }
 
-// CreateDeviceKey membuat token perangkat desktop (kind=desktop, semua
-// model diizinkan key; batasan model prabayar datang dari pass). Tidak
-// menyimpan salinan terenkripsi: token hanya ada di perangkat.
-func (s *Store) CreateDeviceKey(userID int64, name, plain, hash string) (*APIKey, error) {
+// MaxDeviceKeys token perangkat desktop aktif per user; login baru
+// mencabut yang tertua.
+const MaxDeviceKeys = 5
+
+// CreateDeviceKey membuat token perangkat desktop (kind=desktop). models =
+// model yang diizinkan key ("*" = semua; untuk prabayar batasannya datang
+// dari pass). Tidak menyimpan salinan terenkripsi: token hanya ada di
+// perangkat. Batas MaxDeviceKeys ditegakkan pemanggil (cache gate).
+func (s *Store) CreateDeviceKey(userID int64, name, plain, hash string, models ...string) (*APIKey, error) {
 	if len(plain) < 8 {
 		return nil, errors.New("key terlalu pendek")
 	}
+	allowed := "*"
+	if len(models) > 0 {
+		allowed = strings.Join(models, ",")
+	}
 	res, err := s.DB.Exec(`INSERT INTO api_keys (user_id, prefix, key_hash, name, allowed_models, kind)
-		VALUES (?,?,?,?,'*',?)`, userID, plain[:8], hash, name, KeyKindDesktop)
+		VALUES (?,?,?,?,?,?)`, userID, plain[:8], hash, name, allowed, KeyKindDesktop)
 	if err != nil {
 		return nil, err
 	}
@@ -116,13 +125,13 @@ func (s *Store) CreateDeviceKey(userID int64, name, plain, hash string) (*APIKey
 // Plan paket yang bisa dibeli. CostCapUSD tidak pernah dikirim ke klien
 // (json:"-").
 type Plan struct {
-	ID            int64    `json:"-"`
-	Code          string   `json:"code"`
-	Name          string   `json:"name"`
-	Description   string   `json:"description"`
-	PriceIDR      int64    `json:"price_idr"`
-	Requests      int      `json:"requests"`
-	DurationHours int      `json:"duration_hours"`
+	ID            int64  `json:"-"`
+	Code          string `json:"code"`
+	Name          string `json:"name"`
+	Description   string `json:"description"`
+	PriceIDR      int64  `json:"price_idr"`
+	Requests      int    `json:"requests"`
+	DurationHours int    `json:"duration_hours"`
 	// WindowHours > 0: Requests adalah jatah per jendela sekian jam
 	// (bergulir, mulai dari request pertama), bukan total.
 	WindowHours int      `json:"window_hours"`
@@ -533,9 +542,14 @@ func (s *Store) ReservePassRequest(userID int64, modelNames []string, now time.T
 	return 0, ErrNoActivePass
 }
 
-// ReleasePassRequest mengembalikan request yang dipesan (request gagal).
-func (s *Store) ReleasePassRequest(passID int64) error {
-	_, err := s.DB.Exec(`UPDATE passes SET requests_used = requests_used - 1 WHERE id = ? AND requests_used > 0`, passID)
+// ReleasePassRequest mengembalikan request yang dipesan pada reservedAt
+// (request gagal). Pass berjendela hanya dikembalikan bila jendela tempat
+// request dipesan masih berjalan: tanpa itu request yang sengaja diputus di
+// jendela lama mengurangi hitungan jendela baru.
+func (s *Store) ReleasePassRequest(passID int64, reservedAt time.Time) error {
+	_, err := s.DB.Exec(`UPDATE passes SET requests_used = requests_used - 1
+		WHERE id = ? AND requests_used > 0 AND (window_hours = 0 OR window_start <= ?)`,
+		passID, BillingTime(reservedAt))
 	return err
 }
 
@@ -609,7 +623,9 @@ const FreePlanCode = "free"
 var freePassExpiry = time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // IsFreePass true untuk pass free tier (baru maupun harian lama).
-func (p *Pass) IsFreePass() bool { return p.PlanCode == FreePlanCode || p.PlanCode == FreeDailyPlanCode }
+func (p *Pass) IsFreePass() bool {
+	return p.PlanCode == FreePlanCode || p.PlanCode == FreeDailyPlanCode
+}
 
 // EnsureFreePass memastikan user punya pass free tier dengan jatah requests
 // per jendela windowHours jam. Idempoten (indeks unik parsial idx_passes_free).

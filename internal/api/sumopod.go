@@ -297,6 +297,11 @@ func webhookEvent(top, f map[string]any) string {
 	case "payment.completed", "payment.failed", "payment.expired":
 		return ev
 	}
+	// Status hanya dibaca untuk event pembayaran (atau tanpa tipe): event
+	// lain (mis. refund.completed) tidak boleh dianggap pembayaran lunas.
+	if ev != "" && !strings.HasPrefix(ev, "payment") {
+		return ev
+	}
 	switch strings.ToLower(firstString(f, "status")) {
 	case "completed", "paid", "success", "succeeded", "settled", "settlement":
 		return "payment.completed"

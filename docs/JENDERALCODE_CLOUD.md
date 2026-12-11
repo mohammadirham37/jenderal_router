@@ -22,6 +22,17 @@ model lewat API `/v1` biasa dengan token perangkat.
   kemudian; request berikutnya membuka jendela baru dengan jatah penuh.
   Pemesanan tetap satu `UPDATE` bersyarat (atomik). `window_hours = 0` =
   perilaku lama (total selama pass berlaku).
+- **Token perangkat dibatasi**: paling banyak 5 token desktop aktif per user
+  (login baru mencabut yang tertua, cache gate ikut dibersihkan). User
+  standard (akun dashboard, mis. anggota Unsoed) yang masuk lewat desktop
+  hanya mendapat model Cloud (`irham-model-flash`) pada token itu, bukan
+  `*`, supaya login desktop tidak melewati batasan key dari admin.
+- **Pengembalian request gagal**: hanya ke jendela tempat request dipesan;
+  request jendela lama yang gagal setelah jendela baru dimulai tidak
+  mengurangi hitungan jendela baru. `/v1/usage/me` tidak mengirim
+  `cost_usd` untuk token desktop/akun prabayar. Status payload webhook hanya
+  dibaca untuk event `payment*` (event lain seperti refund tidak pernah
+  dianggap lunas).
 - **Paket** (`plans`): yang dijual `monthly-400` "Bulanan" — Rp25.000, 400
   request per 5 jam, berlaku 30 hari (720 jam), model `irham-model-flash`,
   tanpa batas biaya (model di server sendiri). `daily-400` (Rp10.000, 400

@@ -22,7 +22,8 @@ import (
 type passMeter struct {
 	st     *store.Store
 	passID int64
-	done   func() // menandai perangkat masih aktif saat request selesai
+	at     time.Time // saat request dipesan (jendela pengembalian)
+	done   func()    // menandai perangkat masih aktif saat request selesai
 }
 
 func isPrepaid(ac *apigate.AuthContext) bool {
@@ -62,7 +63,7 @@ func (a *App) reservePass(ac *apigate.AuthContext, model string) (*passMeter, *a
 	switch {
 	case err == nil:
 		userID, keyID := ac.User.ID, ac.Key.ID
-		return &passMeter{st: a.st, passID: id, done: func() { a.devices.touch(userID, keyID, time.Now()) }}, nil
+		return &passMeter{st: a.st, passID: id, at: now, done: func() { a.devices.touch(userID, keyID, time.Now()) }}, nil
 	case err == store.ErrModelNotCovered:
 		return nil, errModelNotInPass(model)
 	case err == store.ErrNoActivePass:
@@ -83,7 +84,7 @@ func (m *passMeter) settle(ok bool, costUSD float64) {
 		m.done()
 	}
 	if !ok {
-		if err := m.st.ReleasePassRequest(m.passID); err != nil {
+		if err := m.st.ReleasePassRequest(m.passID, m.at); err != nil {
 			slog.Error("mengembalikan request pass gagal", "pass", m.passID, "err", err)
 		}
 	}

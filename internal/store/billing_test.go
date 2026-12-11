@@ -62,7 +62,7 @@ func TestReserveReleaseAndCost(t *testing.T) {
 		t.Fatalf("reserve 1: id=%d err=%v", id, err)
 	}
 	// gagal → dikembalikan
-	if err := s.ReleasePassRequest(id); err != nil {
+	if err := s.ReleasePassRequest(id, now); err != nil {
 		t.Fatal(err)
 	}
 	if got, _ := s.GetPass(p.ID); got.RequestsUsed != 0 {
@@ -78,9 +78,9 @@ func TestReserveReleaseAndCost(t *testing.T) {
 		t.Fatalf("pass habis harus ErrNoActivePass, dapat %v", err)
 	}
 	// release tidak pernah membuat used negatif
-	_ = s.ReleasePassRequest(p.ID)
-	_ = s.ReleasePassRequest(p.ID)
-	_ = s.ReleasePassRequest(p.ID)
+	_ = s.ReleasePassRequest(p.ID, now)
+	_ = s.ReleasePassRequest(p.ID, now)
+	_ = s.ReleasePassRequest(p.ID, now)
 	if got, _ := s.GetPass(p.ID); got.RequestsUsed != 0 {
 		t.Fatalf("used = %d, mau 0", got.RequestsUsed)
 	}
@@ -327,11 +327,22 @@ func TestWindowPassResetsAfterWindow(t *testing.T) {
 		t.Fatalf("jendela baru = %+v", ps[0])
 	}
 	// request gagal dikembalikan
-	if err := s.ReleasePassRequest(ps[0].ID); err != nil {
+	if err := s.ReleasePassRequest(ps[0].ID, t0.Add(6*time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if p, _ := s.GetPass(ps[0].ID); p.RequestsUsed != 0 {
 		t.Fatalf("release = %+v", p)
+	}
+	// request dari jendela lama yang gagal belakangan tidak dikembalikan ke
+	// jendela baru (jatah tidak bisa "dibawa" ke jendela berikutnya)
+	if err := reserve(t0.Add(6*time.Hour + time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.ReleasePassRequest(ps[0].ID, t0.Add(2*time.Hour)); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := s.GetPass(ps[0].ID); p.RequestsUsed != 1 {
+		t.Fatalf("release dari jendela lama mengubah jendela baru: %+v", p)
 	}
 }
 

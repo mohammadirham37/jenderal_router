@@ -749,3 +749,80 @@ func TestDesktopUsageMonth(t *testing.T) {
 		t.Fatalf("tanpa token: %d", w.Code)
 	}
 }
+
+func TestDesktopKeysScopedAndLimited(t *testing.T) {
+	app, st, _ := appTestEnv(t)
+	noFreeTier(t, st)
+	setGoogleCreds(t, st)
+	h := app.Handler()
+
+	// akun dashboard (standard) hanya mendapat model Cloud lewat login desktop
+	std, err := st.CreateUser("anggota@unsoed.ac.id", "Sandi-Kuat-123", store.RoleMember)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fakeGoogle(t, &googleProfile{Email: "anggota@unsoed.ac.id", EmailVerified: true, Name: "A"})
+	code := desktopSignIn(t, h, 53682, testVerifier).Query().Get("code")
+	if w := postToken(t, h, code, testVerifier); w.Code != 200 {
+		t.Fatalf("token standard: %d %s", w.Code, w.Body.String())
+	}
+	keys, _ := st.ListKeysByUser(std.ID)
+	if len(keys) != 1 || keys[0].AllowedModels != strings.Join(cloudFreeModels, ",") {
+		t.Fatalf("key desktop standard = %+v", keys)
+	}
+
+	// login berulang: paling banyak MaxDeviceKeys token aktif
+	fakeGoogle(t, &googleProfile{Email: "banyak@gmail.com", EmailVerified: true, Name: "B"})
+	var tokens []string
+	for i := 0; i < store.MaxDeviceKeys+2; i++ {
+		code := desktopSignIn(t, h, 53682, testVerifier).Query().Get("code")
+		w := postToken(t, h, code, testVerifier)
+		if w.Code != 200 {
+			t.Fatalf("token %d: %d", i, w.Code)
+		}
+		var r struct {
+			Token string `json:"token"`
+		}
+		_ = json.Unmarshal(w.Body.Bytes(), &r)
+		tokens = append(tokens, r.Token)
+	}
+	u, _ := st.GetUserByEmail("banyak@gmail.com")
+	keys, _ = st.ListKeysByUser(u.ID)
+	active := 0
+	for _, k := range keys {
+		if k.RevokedAt == "" {
+			active++
+		}
+	}
+	if active != store.MaxDeviceKeys {
+		t.Fatalf("token aktif = %d, mau %d", active, store.MaxDeviceKeys)
+	}
+	if w := doJSON(t, h, "GET", "/api/desktop/account", tokens[0], nil); w.Code != 401 {
+		t.Fatalf("token tertua harus dicabut: %d", w.Code)
+	}
+	if w := doJSON(t, h, "GET", "/api/desktop/account", tokens[len(tokens)-1], nil); w.Code != 200 {
+		t.Fatalf("token terbaru: %d", w.Code)
+	}
+	// /v1/usage/me tidak membawa biaya untuk token desktop
+	if w := doJSON(t, h, "GET", "/v1/usage/me", tokens[len(tokens)-1], nil); w.Code != 200 || strings.Contains(w.Body.String(), "cost") {
+		t.Fatalf("usage/me: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestWebhookEventIgnoresNonPaymentStatus(t *testing.T) {
+	cases := map[string]string{
+		`{"type":"refund.completed","data":{"status":"completed"}}`: "refund.completed",
+		`{"type":"payment.completed"}`:                              "payment.completed",
+		`{"data":{"status":"paid"}}`:                                "payment.completed",
+		`{"type":"payment","data":{"status":"expired"}}`:            "payment.expired",
+	}
+	for body, want := range cases {
+		var top map[string]any
+		if err := json.Unmarshal([]byte(body), &top); err != nil {
+			t.Fatal(err)
+		}
+		if got := webhookEvent(top, flattenPayload(top)); got != want {
+			t.Errorf("%s → %q, mau %q", body, got, want)
+		}
+	}
+}

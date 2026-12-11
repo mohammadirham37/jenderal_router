@@ -28,6 +28,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -326,7 +327,15 @@ func (a *App) handleDesktopToken(w http.ResponseWriter, r *http.Request) {
 		desktopError(w, http.StatusInternalServerError, "server_error", "gagal membuat token")
 		return
 	}
-	k, err := a.st.CreateDeviceKey(u.ID, desktopKeyPrefix+c.DeviceName, plain, hash)
+	// User standard (akun dashboard) hanya mendapat model Cloud lewat token
+	// desktop: kuncinya di dashboard bisa dibatasi/dicabut admin, dan login
+	// desktop tidak boleh menjadi jalan pintas ke semua model.
+	var models []string
+	if u.Billing != store.BillingPrepaid {
+		models = cloudFreeModels
+	}
+	a.pruneDeviceKeys(u.ID)
+	k, err := a.st.CreateDeviceKey(u.ID, desktopKeyPrefix+c.DeviceName, plain, hash, models...)
 	if err != nil {
 		desktopError(w, http.StatusInternalServerError, "server_error", "gagal membuat token")
 		return
@@ -586,4 +595,29 @@ func (a *App) handleDesktopLogout(w http.ResponseWriter, r *http.Request, ac *ap
 	a.gate.InvalidateKey(ac.Key.KeyHash)
 	_ = a.st.Audit(ac.User.ID, "key.desktop.revoke", "keys/"+fmtInt(ac.Key.ID), nil, nil)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// pruneDeviceKeys mencabut token desktop aktif tertua sehingga setelah login
+// ini user punya paling banyak store.MaxDeviceKeys.
+func (a *App) pruneDeviceKeys(userID int64) {
+	keys, err := a.st.ListKeysByUser(userID)
+	if err != nil {
+		return
+	}
+	var active []*store.APIKey
+	for _, k := range keys {
+		if k.Kind == store.KeyKindDesktop && k.RevokedAt == "" {
+			active = append(active, k)
+		}
+	}
+	sort.Slice(active, func(i, j int) bool { return active[i].ID > active[j].ID })
+	for i, k := range active {
+		if i < store.MaxDeviceKeys-1 {
+			continue
+		}
+		if err := a.st.RevokeAPIKey(k.ID); err == nil {
+			a.gate.InvalidateKey(k.KeyHash)
+			_ = a.st.Audit(userID, "key.desktop.revoke", "keys/"+fmtInt(k.ID), nil, map[string]string{"reason": "too many devices"})
+		}
+	}
 }
