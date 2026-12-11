@@ -27,6 +27,8 @@ func (a *App) modelsInference(w http.ResponseWriter, r *http.Request) {
 	}
 	data := []modelEntry{}
 	now := time.Now().Unix()
+	// prabayar: hanya model yang dicakup pass aktif (nil = tanpa filter)
+	inPass := a.passModelFilter(ac)
 
 	models, err := a.st.ListEnabledModels()
 	if err != nil {
@@ -41,6 +43,9 @@ func (a *App) modelsInference(w http.ResponseWriter, r *http.Request) {
 		if !ac.ModelAllowed(m.PublicID) && (m.Alias == "" || !ac.ModelAllowed(m.Alias)) {
 			continue
 		}
+		if inPass != nil && !inPass(m.PublicID, m.Alias) {
+			continue
+		}
 		data = append(data, modelEntry{ID: modelDisplayID(m), Object: "model", Created: now, OwnedBy: m.ProviderName})
 	}
 	if combos, err := a.st.ListCombos(); err == nil {
@@ -48,7 +53,7 @@ func (a *App) modelsInference(w http.ResponseWriter, r *http.Request) {
 			if _, err := a.resolver.Resolve(c.Name); err != nil {
 				continue // tidak punya langkah yang tersedia di API
 			}
-			if ac.ModelAllowed(c.Name) {
+			if ac.ModelAllowed(c.Name) && (inPass == nil || inPass(c.Name)) {
 				data = append(data, modelEntry{ID: c.Name, Object: "model", Created: now, OwnedBy: "combo"})
 			}
 		}

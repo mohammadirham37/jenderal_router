@@ -99,6 +99,9 @@ func resetAuthLimiters() {
 	loginIPFails.clear()
 	loginAcctFails.clear()
 	captchaRate.clear()
+	desktopLoginRate.clear()
+	desktopTokenRate.clear()
+	desktopOrderRate.clear()
 }
 
 // failDelay jeda 300–600 ms pada kegagalan — memperlambat brute force tanpa

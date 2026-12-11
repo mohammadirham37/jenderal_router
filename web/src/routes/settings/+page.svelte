@@ -26,6 +26,20 @@
 		} catch (e: any) { toast(e.message, 'err'); }
 	}
 
+	// ---- pembayaran JenderalCode Cloud (SumoPod) ----
+	let spBase = $state(''); let spKey = $state(''); let spSecret = $state('');
+	let spKeySet = $state(false); let spSecretSet = $state(false);
+	const webhookURL = $derived(`${location.origin}/api/billing/sumopod/webhook`);
+	async function saveSumopod() {
+		try {
+			await api.put('/api/admin/settings', { sumopod_base_url: spBase.trim(), sumopod_api_key: spKey, sumopod_webhook_secret: spSecret });
+			if (spKey) spKeySet = true;
+			if (spSecret) spSecretSet = true;
+			spKey = ''; spSecret = '';
+			toast(t('save') + ' ✓', 'ok');
+		} catch (e: any) { toast(e.message, 'err'); }
+	}
+
 	// ---- Cloudflare Tunnel ----
 	let cf = $state<any>(null);
 	let cfLoading = $state(false);
@@ -106,7 +120,7 @@ sudo cloudflared service install`;
 
 	$effect(() => {
 		(async () => {
-			try { const s = await api.get('/api/admin/settings'); tgTokenSet = s.settings.notification_telegram_token_set === 'true'; tgChat = s.settings.notification_chat_id || ''; logContent = s.settings.log_content === 'true'; logPromptsEnv = s.settings.log_prompts === 'true'; } catch { /* */ }
+			try { const s = await api.get('/api/admin/settings'); tgTokenSet = s.settings.notification_telegram_token_set === 'true'; tgChat = s.settings.notification_chat_id || ''; logContent = s.settings.log_content === 'true'; logPromptsEnv = s.settings.log_prompts === 'true'; spBase = s.settings.sumopod_base_url || ''; spKeySet = s.settings.sumopod_api_key_set === 'true'; spSecretSet = s.settings.sumopod_webhook_secret_set === 'true'; } catch { /* */ }
 		})();
 	});
 
@@ -133,6 +147,30 @@ sudo cloudflared service install`;
 		<button class="btn" onclick={saveSettings}><Save size={15} /> {t('save')}</button>
 	</div>
 </div>
+
+{#if superAdmin}
+<div class="card">
+	<h2>Pembayaran JenderalCode Cloud (SumoPod)</h2>
+	<p class="muted small" style="margin:0 0 10px">
+		Paket prabayar yang dibeli dari JenderalCode Desktop dibayar dengan QRIS lewat SumoPod Managed Payment.
+		Di dashboard SumoPod → Settings → Webhook, isi URL di bawah dan pilih verifikasi <b>Signing Secret</b> (whsec_…).
+	</p>
+	<label for="f-sp-webhook">URL webhook</label>
+	<div style="display:flex;gap:6px">
+		<input id="f-sp-webhook" value={webhookURL} readonly style="flex:1" />
+		<button class="btn" type="button" onclick={() => copyText(webhookURL)}><Copy size={14} /></button>
+	</div>
+	<label for="f-sp-base">Base URL API</label>
+	<input id="f-sp-base" bind:value={spBase} placeholder="https://api-pay-sandbox.sumopod.com (bawaan: sandbox)" />
+	<label for="f-sp-key">API key (X-Api-Key)</label>
+	<input id="f-sp-key" type="password" bind:value={spKey} placeholder={spKeySet ? 'tersimpan — isi untuk mengganti' : 'API key project SumoPod'} autocomplete="off" />
+	<label for="f-sp-secret">Webhook signing secret</label>
+	<input id="f-sp-secret" type="password" bind:value={spSecret} placeholder={spSecretSet ? 'tersimpan — isi untuk mengganti' : 'whsec_…'} autocomplete="off" />
+	<div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
+		<button class="btn" onclick={saveSumopod}><Save size={15} /> {t('save')}</button>
+	</div>
+</div>
+{/if}
 
 <div class="card">
 	<h2><FileSearch size={15} /> Pencatatan isi request API</h2>

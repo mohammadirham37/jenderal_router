@@ -128,6 +128,18 @@ func (a *App) routesDashboard() {
 	// login OAuth Google — publik (mulai + callback)
 	a.mux.HandleFunc("GET /google/auth", a.handleGoogleAuth)
 	a.mux.HandleFunc("GET /google/callback", a.handleGoogleCallback)
+
+	// JenderalCode Cloud: login desktop, akun, paket, order (desktop.go)
+	a.mux.HandleFunc("GET /desktop/login", a.handleDesktopLogin)
+	a.mux.HandleFunc("POST /api/desktop/token", a.handleDesktopToken)
+	a.mux.HandleFunc("GET /api/desktop/account", a.desktopAuth(a.handleDesktopAccount))
+	a.mux.HandleFunc("GET /api/desktop/plans", a.desktopAuth(a.handleDesktopPlans))
+	a.mux.HandleFunc("GET /api/desktop/orders", a.desktopAuth(a.handleDesktopListOrders))
+	a.mux.HandleFunc("POST /api/desktop/orders", a.desktopAuth(a.handleDesktopCreateOrder))
+	a.mux.HandleFunc("GET /api/desktop/orders/{id}", a.desktopAuth(a.handleDesktopGetOrder))
+	a.mux.HandleFunc("POST /api/desktop/logout", a.desktopAuth(a.handleDesktopLogout))
+	// webhook SumoPod (diverifikasi tanda tangan Svix, sumopod.go)
+	a.mux.HandleFunc("POST /api/billing/sumopod/webhook", a.handleSumopodWebhook)
 }
 
 // ---- sesi & middleware ----

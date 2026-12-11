@@ -22,6 +22,9 @@ type APIError struct {
 	Message string `json:"message"`
 	// RetryAfter detik untuk 429 (header Retry-After)
 	RetryAfter int `json:"-"`
+	// Type tipe error OpenAI khusus (mis. "insufficient_quota" untuk 402
+	// paket prabayar); kosong = bentuk error bawaan.
+	Type string `json:"-"`
 }
 
 func (e *APIError) Error() string { return e.Code + ": " + e.Message }

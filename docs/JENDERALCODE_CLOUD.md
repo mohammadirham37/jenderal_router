@@ -1,0 +1,70 @@
+# JenderalCode Cloud — akun prabayar & pembayaran
+
+Sisi router dari kontrak JenderalCode Desktop ↔ JenderalRouter (spesifikasi
+`docs/CLOUD_API.md` di repo JenderalCode Desktop). Pengguna masuk dengan
+Google dari aplikasi desktop, membeli paket (QRIS lewat SumoPod), lalu memakai
+model lewat API `/v1` biasa dengan token perangkat.
+
+## Konsep
+
+- **Billing user**: `standard` (default, kuota router seperti biasa) atau
+  `prepaid` (inferensi hanya selama punya pass aktif). Akun yang dibuat oleh
+  login desktop otomatis `prepaid`; admin bisa mengubahnya lewat
+  `PATCH /api/admin/users/{id}` dengan `{"billing":"standard"|"prepaid"}`.
+  Akun prabayar tidak dicek kuota standar — pass adalah kuotanya.
+- **Token perangkat**: API key `jr-…` dengan `kind = desktop`, bernama
+  `JenderalCode Desktop · <nama perangkat>`. Dipakai untuk `/v1/*` dan
+  `/api/desktop/*`; logout mencabutnya.
+- **Paket** (`plans`): seed `daily-400` — Rp10.000, 400 request, 24 jam, model
+  `irham-model-flash`, batas biaya tersembunyi US$0,45. Belum ada UI/API admin;
+  ubah langsung di tabel `plans` (kolom `models` = daftar dipisah koma, `*` =
+  semua; `cost_cap_usd = 0` = tanpa batas biaya).
+- **Pass**: dibuat saat order lunas, berlaku `duration_hours` sejak pembayaran.
+  Pass bertumpuk; request memakai pass aktif yang paling cepat kedaluwarsa.
+
+## Metering (`/v1/chat/completions`, `/v1/messages`)
+
+Untuk user `prepaid` saja: sebelum diteruskan, satu request dipesan secara
+atomik (`UPDATE … WHERE requests_used < requests_total AND cost_used_usd <
+cost_cap_usd AND expires_at > now`, dicek `RowsAffected`).
+
+| Kondisi | Respons |
+| --- | --- |
+| Tidak ada pass aktif / semua habis | `402` `insufficient_quota` / `no_active_pass` (Anthropic: `billing_error`) |
+| Model tidak dicakup pass aktif mana pun | `403` `model_not_allowed` |
+| Upstream gagal, stream kosong, atau batal sebelum token pertama | pesanan dikembalikan |
+| Sukses | pesanan tetap; biaya (token × harga model) ditambahkan ke pass |
+
+Biaya dihitung dari `price_in_per_1m` / `price_out_per_1m` model, jadi **harga
+wajib diisi** untuk setiap model yang dijual. `/v1/models` untuk akun prabayar
+hanya menampilkan model yang dicakup pass aktif.
+
+## Login desktop
+
+`GET /desktop/login?port&state&code_challenge&code_challenge_method=S256&device`
+→ Google (client & redirect URI `/google/callback` yang sama dengan login web)
+→ `http://127.0.0.1:<port>/callback?code&state` → `POST /api/desktop/token`
+(`code` + `code_verifier`). Kode sekali pakai, disimpan sebagai hash, TTL 5
+menit; verifier yang salah ikut menghanguskan kode. Batas laju: `/desktop/login`
+30/menit dan `/api/desktop/token` 20/menit per IP; pembuatan order 10/menit per
+user, maksimal 3 order pending per user.
+
+## SumoPod
+
+Pengaturan (super admin, `PUT /api/admin/settings`):
+
+| Key | Isi |
+| --- | --- |
+| `sumopod_base_url` | default sandbox `https://api-pay-sandbox.sumopod.com`; ganti ke URL produksi saat siap |
+| `sumopod_api_key` | header `X-Api-Key` — disimpan terenkripsi AES-256-GCM |
+| `sumopod_webhook_secret` | `whsec_…` — disimpan terenkripsi |
+
+Daftarkan URL webhook `https://<router>/api/billing/sumopod/webhook` di
+dashboard SumoPod (mode tanda tangan Svix). Webhook diverifikasi
+(HMAC-SHA256, toleransi ±5 menit) sebelum diparsing; `payment.completed`
+menandai order lunas dan membuat pass dalam satu transaksi (idempoten, nominal
+harus sama persis). Order pending yang lewat batas waktu ditandai `expired`
+tiap menit; pembayaran yang tetap masuk setelahnya tetap dihormati.
+
+Belum ada: pengecekan status ke SumoPod bila webhook tidak datang (endpoint
+status belum terdokumentasi — lihat TODO di `internal/api/desktop.go`).

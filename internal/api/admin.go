@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os/exec"
 	"strconv"
 	"strings"
@@ -852,9 +853,14 @@ func (a *App) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		Status         *string `json:"status"`
 		Password       *string `json:"password"`
 		DefaultComboID *int64  `json:"default_combo_id"`
+		Billing        *string `json:"billing"` // "standard" | "prepaid" (JenderalCode Cloud)
 	}
 	if err := decodeBody(w, r, &req); err != nil {
 		writeJSON(w, 400, map[string]string{"error": "body tidak sah"})
+		return
+	}
+	if req.Billing != nil && !store.ValidBilling(*req.Billing) {
+		writeJSON(w, 400, map[string]string{"error": "billing harus standard atau prepaid"})
 		return
 	}
 	if req.Role != nil && (*req.Role == store.RoleAdmin || *req.Role == store.RoleSuperAdmin) {
@@ -878,6 +884,12 @@ func (a *App) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]string{"error": err.Error()})
 		return
 	}
+	if req.Billing != nil {
+		if err := a.st.SetUserBilling(id, *req.Billing); err != nil {
+			writeJSON(w, 500, map[string]string{"error": err.Error()})
+			return
+		}
+	}
 	if req.Password != nil {
 		// cabut sesi lain user ini; sesi aktor sendiri dipertahankan
 		except := ""
@@ -888,7 +900,7 @@ func (a *App) handleUpdateUser(w http.ResponseWriter, r *http.Request) {
 		}
 		_ = a.st.DeleteUserSessions(id, except)
 	}
-	if req.Status != nil || req.Role != nil {
+	if req.Status != nil || req.Role != nil || req.Billing != nil {
 		a.invalidateUserKeys(id)
 	}
 	u, _ := a.st.GetUser(id)
@@ -1268,10 +1280,12 @@ var settingKeys = map[string]bool{
 	"notification_telegram_token": true, "notification_chat_id": true, "public_url": true,
 	"google_oauth_client_id": true, "google_oauth_client_secret": true,
 	settingLogContent: true, // "true" = catat isi semua request API (7 hari)
+	// pembayaran JenderalCode Cloud; api_key & webhook_secret terenkripsi
+	settingSumopodBaseURL: true, settingSumopodAPIKey: true, settingSumopodWebhookSecret: true,
 }
 
 func isSecretSetting(k string) bool {
-	return strings.Contains(k, "secret") || strings.Contains(k, "token")
+	return strings.Contains(k, "secret") || strings.Contains(k, "token") || encryptedSettings[k]
 }
 
 func (a *App) handleGetSettings(w http.ResponseWriter, r *http.Request) {
@@ -1310,6 +1324,20 @@ func (a *App) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 			logged[k] = "[diubah]"
 		} else {
 			logged[k] = v
+		}
+		if k == settingSumopodBaseURL && v != "" {
+			if u, err := url.Parse(v); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {
+				writeJSON(w, 400, map[string]string{"error": "sumopod_base_url harus URL http(s)"})
+				return
+			}
+		}
+		if encryptedSettings[k] {
+			enc, err := a.st.EncryptSecret(strings.TrimSpace(v))
+			if err != nil {
+				writeJSON(w, 500, map[string]string{"error": "enkripsi gagal"})
+				return
+			}
+			v = enc
 		}
 		if err := a.st.SetSetting(k, v); err != nil {
 			writeJSON(w, 500, map[string]string{"error": err.Error()})

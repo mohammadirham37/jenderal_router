@@ -60,11 +60,15 @@ func (a *App) infer(w http.ResponseWriter, r *http.Request, inbound translate.Fo
 		a.writeGateError(w, inbound, apigate.ErrModelNotAllowed(internal.Model))
 		return
 	}
-	// kuota (FR-4.4) → 429 quota_exceeded
-	if qs := usage.QuotaCheck(a.st, ac.User.ID, ac.Key.ID); !qs.OK {
-		e := &apigate.APIError{Status: 429, Code: "quota_exceeded", Message: qs.Reason, RetryAfter: qs.RetryAfter}
-		a.writeGateError(w, inbound, e)
-		return
+	prepaid := isPrepaid(ac)
+	// kuota (FR-4.4) → 429 quota_exceeded; akun prabayar memakai pass
+	// sebagai kuotanya (dicek di reservePass), bukan kuota standar
+	if !prepaid {
+		if qs := usage.QuotaCheck(a.st, ac.User.ID, ac.Key.ID); !qs.OK {
+			e := &apigate.APIError{Status: 429, Code: "quota_exceeded", Message: qs.Reason, RetryAfter: qs.RetryAfter}
+			a.writeGateError(w, inbound, e)
+			return
+		}
 	}
 	// RPM (FR-4.4) → 429 rate_limited
 	if apiErr := a.gate.CheckRateLimit(ac.Key.ID, ac.Key.RPM); apiErr != nil {
@@ -82,6 +86,16 @@ func (a *App) infer(w http.ResponseWriter, r *http.Request, inbound translate.Fo
 		a.writeGateError(w, inbound, apigate.ErrModelNotFound(internal.Model))
 		return
 	}
+	// prabayar: pesan 1 request pada pass (402 no_active_pass / 403);
+	// setiap jalur keluar di bawah wajib memanggil meter.settle
+	var meter *passMeter
+	if prepaid {
+		var apiErr *apigate.APIError
+		if meter, apiErr = a.reservePass(ac, internal.Model); apiErr != nil {
+			a.writeGateError(w, inbound, apiErr)
+			return
+		}
+	}
 
 	reqTokens := translate.EstimateMessages(internal.Messages)
 	rec := usage.Entry{
@@ -89,6 +103,9 @@ func (a *App) infer(w http.ResponseWriter, r *http.Request, inbound translate.Fo
 		RequestedModel: internal.Model, Status: http.StatusOK, Stream: internal.Stream,
 		IP: apigate.ClientIP(r), TokensIn: reqTokens,
 		QuotaTargets: []usage.QuotaTarget{{Scope: "user", ScopeID: ac.User.ID}, {Scope: "key", ScopeID: ac.Key.ID}},
+	}
+	if prepaid {
+		rec.QuotaTargets = nil // pemakaian prabayar dihitung di pass
 	}
 	// isi request dicatat hanya bila saklar global/user/key menyala
 	var clog *contentLog
@@ -135,6 +152,7 @@ func (a *App) infer(w http.ResponseWriter, r *http.Request, inbound translate.Fo
 			}
 			metrics.observeUpstreamError(at.ModelPublic, code)
 		}
+		meter.settle(false, 0)
 		a.writeUpstreamError(w, inbound, internal.Stream, runErr, attempts)
 		return
 	}
@@ -151,7 +169,10 @@ func (a *App) infer(w http.ResponseWriter, r *http.Request, inbound translate.Fo
 
 	if internal.Stream {
 		// FR-2.3: fallback sudah selesai di runner; mulai sekarang error diteruskan
-		a.streamToClient(w, inbound, res, &rec, start, ttftMs, reqTokens, clog)
+		out := a.streamToClient(w, inbound, res, &rec, start, ttftMs, reqTokens, clog)
+		// sukses = ada token terkirim dan tidak berakhir error upstream
+		// (klien yang memutus setelah token pertama tetap dihitung)
+		meter.settle(out.delivered && (!out.failed || r.Context().Err() != nil), rec.CostUSD)
 		_ = a.gate.RecordTPM(ac.Key.ID, ac.Key.TPM, rec.TokensIn+rec.TokensOut)
 		return
 	}
@@ -181,16 +202,24 @@ func (a *App) infer(w http.ResponseWriter, r *http.Request, inbound translate.Fo
 		out, err = translate.RenderOpenAIResponse(resp)
 	}
 	if err != nil {
+		meter.settle(false, rec.CostUSD)
 		a.writeUpstreamError(w, inbound, false, err, attempts)
 		return
 	}
+	meter.settle(true, rec.CostUSD)
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(http.StatusOK)
 	_, _ = w.Write(out)
 }
 
+// streamOutcome ringkasan stream untuk metering prabayar.
+type streamOutcome struct {
+	delivered bool // minimal satu delta (teks/tool call) terkirim ke klien
+	failed    bool // stream berakhir dengan event error upstream
+}
+
 // streamToClient meneruskan event upstream ke klien dalam format endpoint.
-func (a *App) streamToClient(w http.ResponseWriter, inbound translate.Format, res *router.AttemptResult, rec *usage.Entry, start time.Time, ttftMs int64, reqTokens int, clog *contentLog) {
+func (a *App) streamToClient(w http.ResponseWriter, inbound translate.Format, res *router.AttemptResult, rec *usage.Entry, start time.Time, ttftMs int64, reqTokens int, clog *contentLog) streamOutcome {
 	flusher, _ := w.(http.Flusher)
 	w.WriteHeader(http.StatusOK)
 	if flusher != nil {
@@ -208,13 +237,12 @@ func (a *App) streamToClient(w http.ResponseWriter, inbound translate.Format, re
 		metrics.observeRequest(res.ProviderName, http.StatusOK, time.Since(start).Seconds(), rec.TokensIn, rec.TokensOut)
 	}()
 	if inbound == translate.FormatAnthropic {
-		a.streamAnthropicOut(w, flusher, res, rec, reqTokens, clog)
-		return
+		return a.streamAnthropicOut(w, flusher, res, rec, reqTokens, clog)
 	}
-	a.streamOpenAIOut(w, flusher, res, rec, reqTokens, clog)
+	return a.streamOpenAIOut(w, flusher, res, rec, reqTokens, clog)
 }
 
-func (a *App) streamOpenAIOut(w http.ResponseWriter, flusher http.Flusher, res *router.AttemptResult, rec *usage.Entry, reqTokens int, clog *contentLog) {
+func (a *App) streamOpenAIOut(w http.ResponseWriter, flusher http.Flusher, res *router.AttemptResult, rec *usage.Entry, reqTokens int, clog *contentLog) (out streamOutcome) {
 	id := genChunkID()
 	model := res.ModelDisplay // echo nama tampilan (alias)
 	var content strings.Builder
@@ -246,6 +274,7 @@ func (a *App) streamOpenAIOut(w http.ResponseWriter, flusher http.Flusher, res *
 		switch e.Type {
 		case translate.EventDelta:
 			begin()
+			out.delivered = true
 			if e.Delta.Text != "" {
 				content.WriteString(e.Delta.Text)
 			}
@@ -268,6 +297,7 @@ func (a *App) streamOpenAIOut(w http.ResponseWriter, flusher http.Flusher, res *
 			}, id, model))
 		case translate.EventError:
 			// FR-2.3: error setelah token pertama diteruskan, bukan fallback
+			out.failed = true
 			clog.setError(e.Error.Message)
 			emit(string(translate.RenderOpenAIError(http.StatusBadGateway, "upstream_error", e.Error.Message)))
 		}
@@ -293,9 +323,10 @@ func (a *App) streamOpenAIOut(w http.ResponseWriter, flusher http.Flusher, res *
 	}, id, model))
 	emit("[DONE]")
 	res.Stream.Close()
+	return out
 }
 
-func (a *App) streamAnthropicOut(w http.ResponseWriter, flusher http.Flusher, res *router.AttemptResult, rec *usage.Entry, reqTokens int, clog *contentLog) {
+func (a *App) streamAnthropicOut(w http.ResponseWriter, flusher http.Flusher, res *router.AttemptResult, rec *usage.Entry, reqTokens int, clog *contentLog) (out streamOutcome) {
 	writer := translate.NewAnthropicSSEWriter()
 	var content strings.Builder
 	var calls toolCallAccumulator
@@ -330,6 +361,7 @@ func (a *App) streamAnthropicOut(w http.ResponseWriter, flusher http.Flusher, re
 			begin(e.ID, res.ModelDisplay) // alias menang atas nama upstream
 		case translate.EventDelta:
 			begin("", res.ModelDisplay)
+			out.delivered = true
 			if e.Delta.Text != "" {
 				content.WriteString(e.Delta.Text)
 			}
@@ -347,6 +379,7 @@ func (a *App) streamAnthropicOut(w http.ResponseWriter, flusher http.Flusher, re
 			writeFrames(writer.WriteEvent(e))
 		case translate.EventError:
 			// FR-2.3: error di tengah stream diteruskan sebagai event error
+			out.failed = true
 			clog.setError(e.Error.Message)
 			fmt.Fprint(w, frameAnthropicError(e.Error))
 			if flusher != nil {
@@ -369,6 +402,7 @@ func (a *App) streamAnthropicOut(w http.ResponseWriter, flusher http.Flusher, re
 	rec.TokensIn, rec.TokensOut = tokensIn, tokensOut
 	clog.setResponse(content.String(), calls.list())
 	res.Stream.Close()
+	return out
 }
 
 func orStr(a, b string) string {
@@ -392,6 +426,17 @@ func (a *App) writeGateError(w http.ResponseWriter, inbound translate.Format, e 
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(e.Status)
+	if e.Type != "" {
+		// error paket prabayar (402): tipe eksplisit di kedua format
+		if inbound == translate.FormatAnthropic {
+			_, _ = w.Write(translate.RenderAnthropicError("billing_error", e.Message))
+			return
+		}
+		_, _ = w.Write([]byte(jsonCompact(map[string]any{
+			"error": map[string]any{"message": e.Message, "type": e.Type, "code": e.Code},
+		})))
+		return
+	}
 	if inbound == translate.FormatAnthropic {
 		_, _ = w.Write(translate.RenderAnthropicError(translate.MapStatusToAnthropicErrorType(e.Status), e.Message))
 		return

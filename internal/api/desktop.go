@@ -1,0 +1,552 @@
+package api
+
+// JenderalCode Desktop ↔ JenderalRouter (JenderalCode Cloud, spesifikasi
+// docs/CLOUD_API.md di repo desktop):
+//
+//   GET  /desktop/login          → simpan parameter loopback+PKCE di cookie
+//                                  terikat state OAuth, lalu ke Google.
+//   GET  /google/callback        → (oauth.go) mengenali alur desktop dari
+//                                  cookie, membuat kode otorisasi sekali pakai
+//                                  dan redirect ke http://127.0.0.1:<port>/callback.
+//   POST /api/desktop/token      → tukar kode + code_verifier (S256) jadi token
+//                                  perangkat (API key kind=desktop).
+//   GET  /api/desktop/account | plans | orders | orders/{id}
+//   POST /api/desktop/orders | logout
+//
+// Semua /api/desktop/* (kecuali token) memakai Authorization: Bearer <token
+// perangkat>; key non-desktop ditolak 401. Batas biaya pass tidak pernah
+// dikirim ke klien.
+
+import (
+	"context"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+	"unicode"
+
+	"github.com/jenderal/jenderalrouter/internal/apigate"
+	"github.com/jenderal/jenderalrouter/internal/crypto"
+	"github.com/jenderal/jenderalrouter/internal/store"
+)
+
+const (
+	desktopLoginCookie = "jr_desktop_login"
+	desktopLoginTTL    = 10 * time.Minute
+	desktopCodeTTL     = 5 * time.Minute
+	desktopKeyPrefix   = "JenderalCode Desktop · "
+	maxPendingOrders   = 3
+	desktopOrderList   = 20
+)
+
+var (
+	desktopLoginRate = newFailLimiter(30, time.Minute) // /desktop/login per IP
+	desktopTokenRate = newFailLimiter(20, time.Minute) // /api/desktop/token per IP
+	desktopOrderRate = newFailLimiter(10, time.Minute) // pembuatan order per user
+)
+
+// googleProfileFetcher dapat diganti di pengujian (tanpa jaringan ke Google).
+var googleProfileFetcher = (*App).fetchGoogleProfile
+
+// desktopLogin parameter alur desktop yang disimpan di cookie.
+type desktopLogin struct {
+	OAuthState string `json:"o"`
+	Port       int    `json:"p"`
+	State      string `json:"s"`
+	Challenge  string `json:"c"`
+	Device     string `json:"d"`
+	Exp        int64  `json:"e"`
+}
+
+func validLoopbackPort(p int) bool { return p >= 1024 && p <= 65535 }
+
+// validURLSafe huruf/angka dan - . _ ~ saja, panjang [min,max].
+func validURLSafe(s string, min, max int) bool {
+	if len(s) < min || len(s) > max {
+		return false
+	}
+	for _, c := range s {
+		switch {
+		case c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c >= '0' && c <= '9', c == '-', c == '.', c == '_', c == '~':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// validChallenge BASE64URL(SHA256(...)) tanpa padding = 43 karakter.
+func validChallenge(s string) bool {
+	if len(s) != 43 || strings.ContainsAny(s, ".~") {
+		return false
+	}
+	return validURLSafe(s, 43, 43)
+}
+
+// cleanDeviceName membuang karakter kontrol dan memotong ke 64 rune.
+func cleanDeviceName(s string) string {
+	var b strings.Builder
+	n := 0
+	for _, r := range strings.TrimSpace(s) {
+		if unicode.IsControl(r) {
+			continue
+		}
+		if n >= 64 {
+			break
+		}
+		b.WriteRune(r)
+		n++
+	}
+	out := strings.TrimSpace(b.String())
+	if out == "" {
+		return "Perangkat"
+	}
+	return out
+}
+
+// handleDesktopLogin GET /desktop/login — mulai login Google untuk desktop.
+func (a *App) handleDesktopLogin(w http.ResponseWriter, r *http.Request) {
+	ip := apigateClientIP(r)
+	if ok, retry := desktopLoginRate.blocked(ip); ok {
+		tooMany(w, retry, "terlalu sering mencoba masuk; coba lagi sebentar")
+		return
+	}
+	desktopLoginRate.hit(ip)
+
+	q := r.URL.Query()
+	port, err := strconv.Atoi(q.Get("port"))
+	switch {
+	case err != nil || !validLoopbackPort(port):
+		renderOAuthError(w, "Parameter port tidak sah — mulai ulang dari aplikasi JenderalCode.")
+		return
+	case !validURLSafe(q.Get("state"), 16, 128):
+		renderOAuthError(w, "Parameter state tidak sah — mulai ulang dari aplikasi JenderalCode.")
+		return
+	case q.Get("code_challenge_method") != "S256" || !validChallenge(q.Get("code_challenge")):
+		renderOAuthError(w, "Parameter PKCE tidak sah (hanya S256) — mulai ulang dari aplikasi JenderalCode.")
+		return
+	}
+	clientID, clientSecret := a.googleCreds()
+	if clientID == "" || clientSecret == "" {
+		renderOAuthError(w, "Login Google belum dikonfigurasi oleh admin.")
+		return
+	}
+
+	oauthState := randHex(16)
+	dl := desktopLogin{
+		OAuthState: oauthState, Port: port, State: q.Get("state"),
+		Challenge: q.Get("code_challenge"), Device: cleanDeviceName(q.Get("device")),
+		Exp: time.Now().Add(desktopLoginTTL).Unix(),
+	}
+	raw, _ := json.Marshal(dl)
+	secure := isSecureRequest(r)
+	http.SetCookie(w, &http.Cookie{
+		Name: oauthStateCookie, Value: oauthState, Path: "/",
+		HttpOnly: true, Secure: secure, MaxAge: int(desktopLoginTTL.Seconds()), SameSite: http.SameSiteLaxMode,
+	})
+	http.SetCookie(w, &http.Cookie{
+		Name: desktopLoginCookie, Value: base64.RawURLEncoding.EncodeToString(raw), Path: "/",
+		HttpOnly: true, Secure: secure, MaxAge: int(desktopLoginTTL.Seconds()), SameSite: http.SameSiteLaxMode,
+	})
+	gq := url.Values{
+		"client_id":     {clientID},
+		"redirect_uri":  {oauthRedirectURI(r)},
+		"response_type": {"code"},
+		"scope":         {"openid email profile"},
+		"state":         {oauthState},
+		"prompt":        {"select_account"},
+	}
+	http.Redirect(w, r, googleAuthURL+"?"+gq.Encode(), http.StatusFound)
+}
+
+// desktopLoginFromCookie mengembalikan parameter alur desktop bila cookie
+// ada, sah, belum kedaluwarsa, dan terikat ke state OAuth ini; selain itu nil
+// (alur web biasa).
+func desktopLoginFromCookie(r *http.Request, oauthState string, now time.Time) *desktopLogin {
+	ck, err := r.Cookie(desktopLoginCookie)
+	if err != nil || ck.Value == "" {
+		return nil
+	}
+	raw, err := base64.RawURLEncoding.DecodeString(ck.Value)
+	if err != nil {
+		return nil
+	}
+	var dl desktopLogin
+	if json.Unmarshal(raw, &dl) != nil {
+		return nil
+	}
+	if dl.OAuthState == "" || subtle.ConstantTimeCompare([]byte(dl.OAuthState), []byte(oauthState)) != 1 {
+		return nil
+	}
+	if now.Unix() > dl.Exp || !validLoopbackPort(dl.Port) || !validURLSafe(dl.State, 16, 128) || !validChallenge(dl.Challenge) {
+		return nil
+	}
+	dl.Device = cleanDeviceName(dl.Device)
+	return &dl
+}
+
+func clearDesktopLoginCookie(w http.ResponseWriter) {
+	http.SetCookie(w, &http.Cookie{Name: desktopLoginCookie, Value: "", Path: "/", MaxAge: -1})
+}
+
+func loopbackRedirect(w http.ResponseWriter, r *http.Request, dl *desktopLogin, params url.Values) {
+	params.Set("state", dl.State)
+	http.Redirect(w, r, fmt.Sprintf("http://127.0.0.1:%d/callback?%s", dl.Port, params.Encode()), http.StatusFound)
+}
+
+func loopbackError(w http.ResponseWriter, r *http.Request, dl *desktopLogin, code, desc string) {
+	loopbackRedirect(w, r, dl, url.Values{"error": {code}, "error_description": {desc}})
+}
+
+// finishDesktopLogin bagian callback Google untuk alur desktop: semua email
+// Google terverifikasi diterima; email baru → member prabayar.
+func (a *App) finishDesktopLogin(w http.ResponseWriter, r *http.Request, dl *desktopLogin) {
+	q := r.URL.Query()
+	if e := q.Get("error"); e != "" {
+		if e != "access_denied" {
+			e = "server_error"
+		}
+		loopbackError(w, r, dl, e, "Login Google dibatalkan atau gagal.")
+		return
+	}
+	code := q.Get("code")
+	if code == "" {
+		loopbackError(w, r, dl, "server_error", "Google tidak mengirimkan kode otorisasi.")
+		return
+	}
+	prof, msg := googleProfileFetcher(a, r, code)
+	if prof == nil {
+		loopbackError(w, r, dl, "server_error", msg)
+		return
+	}
+	if !prof.EmailVerified {
+		loopbackError(w, r, dl, "email_not_verified", "Email Google Anda belum terverifikasi.")
+		return
+	}
+	u, err := a.st.GetUserByEmail(prof.Email)
+	if err != nil {
+		u, err = a.st.CreatePrepaidUser(prof.Email, prof.Name)
+		if err != nil {
+			// mungkin dibuat bersamaan oleh request lain
+			if u2, err2 := a.st.GetUserByEmail(prof.Email); err2 == nil {
+				u, err = u2, nil
+			}
+		}
+		if err != nil {
+			slog.Error("membuat akun cloud gagal", "err", err)
+			loopbackError(w, r, dl, "server_error", "Gagal menyiapkan akun.")
+			return
+		}
+		_ = a.st.Audit(u.ID, "auth.desktop.create", "users/"+fmtInt(u.ID), nil, map[string]string{"email": prof.Email, "billing": u.Billing})
+	} else if u.Name == "" && prof.Name != "" {
+		_ = a.st.SetUserName(u.ID, prof.Name)
+	}
+	if u.Status != "active" {
+		loopbackError(w, r, dl, "account_disabled", "Akun Anda dinonaktifkan — hubungi admin.")
+		return
+	}
+	authCode, err := crypto.NewToken()
+	if err != nil {
+		loopbackError(w, r, dl, "server_error", "Gagal membuat kode otorisasi.")
+		return
+	}
+	if err := a.st.CreateDesktopAuthCode(crypto.HashToken(authCode), u.ID, dl.Challenge, dl.Device, time.Now().Add(desktopCodeTTL)); err != nil {
+		loopbackError(w, r, dl, "server_error", "Gagal menyimpan kode otorisasi.")
+		return
+	}
+	_ = a.st.Audit(u.ID, "auth.login.desktop", "users/"+fmtInt(u.ID), nil, map[string]string{"email": prof.Email, "device": dl.Device})
+	loopbackRedirect(w, r, dl, url.Values{"code": {authCode}})
+}
+
+// ---- API desktop ----
+
+func desktopError(w http.ResponseWriter, status int, code, msg string) {
+	if status == http.StatusTooManyRequests {
+		w.Header().Set("Retry-After", "60")
+	}
+	writeJSON(w, status, map[string]any{"error": map[string]string{"code": code, "message": msg}})
+}
+
+// pkceS256 BASE64URL(SHA256(verifier)) tanpa padding.
+func pkceS256(verifier string) string {
+	sum := sha256.Sum256([]byte(verifier))
+	return base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+// handleDesktopToken POST /api/desktop/token — tukar kode + verifier.
+func (a *App) handleDesktopToken(w http.ResponseWriter, r *http.Request) {
+	ip := apigateClientIP(r)
+	if ok, _ := desktopTokenRate.blocked(ip); ok {
+		desktopError(w, http.StatusTooManyRequests, "rate_limited", "terlalu banyak percobaan; coba lagi sebentar")
+		return
+	}
+	desktopTokenRate.hit(ip)
+	var req struct {
+		Code         string `json:"code"`
+		CodeVerifier string `json:"code_verifier"`
+	}
+	if err := decodeBody(w, r, &req); err != nil {
+		desktopError(w, http.StatusBadRequest, "invalid_request", "body JSON tidak sah")
+		return
+	}
+	if req.Code == "" || req.CodeVerifier == "" {
+		desktopError(w, http.StatusBadRequest, "invalid_request", "code dan code_verifier wajib")
+		return
+	}
+	invalid := func() {
+		desktopError(w, http.StatusBadRequest, "invalid_grant", "kode tidak dikenal, sudah dipakai, kedaluwarsa, atau verifier tidak cocok")
+	}
+	// kode dihanguskan dulu (sekali pakai) — verifier salah tetap membakar kode
+	c, err := a.st.ConsumeDesktopAuthCode(crypto.HashToken(req.Code), time.Now())
+	if err != nil {
+		invalid()
+		return
+	}
+	if !validURLSafe(req.CodeVerifier, 43, 128) ||
+		subtle.ConstantTimeCompare([]byte(pkceS256(req.CodeVerifier)), []byte(c.CodeChallenge)) != 1 {
+		invalid()
+		return
+	}
+	u, err := a.st.GetUser(c.UserID)
+	if err != nil || u.Status != "active" {
+		invalid()
+		return
+	}
+	plain, hash, err := crypto.NewAPIKey()
+	if err != nil {
+		desktopError(w, http.StatusInternalServerError, "server_error", "gagal membuat token")
+		return
+	}
+	k, err := a.st.CreateDeviceKey(u.ID, desktopKeyPrefix+c.DeviceName, plain, hash)
+	if err != nil {
+		desktopError(w, http.StatusInternalServerError, "server_error", "gagal membuat token")
+		return
+	}
+	_ = a.st.Audit(u.ID, "key.desktop.create", "keys/"+fmtInt(k.ID), nil, map[string]string{"name": k.Name})
+	acct, err := a.desktopAccount(u, time.Now())
+	if err != nil {
+		desktopError(w, http.StatusInternalServerError, "server_error", "gagal memuat akun")
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, map[string]any{"token": plain, "account": acct})
+}
+
+// desktopAuth membungkus handler /api/desktop/*: wajib token perangkat
+// (API key kind=desktop, belum dicabut, pemilik aktif).
+func (a *App) desktopAuth(next func(http.ResponseWriter, *http.Request, *apigate.AuthContext)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Cache-Control", "no-store")
+		ac, apiErr := a.gate.Authenticate(r)
+		if apiErr != nil || ac.Key.Kind != store.KeyKindDesktop {
+			desktopError(w, http.StatusUnauthorized, "unauthorized", "token perangkat tidak sah atau sudah dicabut")
+			return
+		}
+		// data user terbaru (cache gate bisa tertinggal ≤30 dtk)
+		if u, err := a.st.GetUser(ac.User.ID); err == nil {
+			ac = &apigate.AuthContext{User: u, Key: ac.Key}
+		}
+		next(w, r, ac)
+	}
+}
+
+type passView struct {
+	ID            int64    `json:"id"`
+	PlanCode      string   `json:"plan_code"`
+	PlanName      string   `json:"plan_name"`
+	RequestsTotal int      `json:"requests_total"`
+	RequestsUsed  int      `json:"requests_used"`
+	Models        []string `json:"models"`
+	StartsAt      string   `json:"starts_at"`
+	ExpiresAt     string   `json:"expires_at"`
+	Exhausted     bool     `json:"exhausted"`
+}
+
+// desktopAccount objek Account (spesifikasi §3) — tanpa batas biaya.
+func (a *App) desktopAccount(u *store.User, now time.Time) (map[string]any, error) {
+	passes, err := a.st.ActivePasses(u.ID, now)
+	if err != nil {
+		return nil, err
+	}
+	views := make([]passView, 0, len(passes))
+	left := 0
+	var latest string
+	for _, p := range passes {
+		views = append(views, passView{
+			ID: p.ID, PlanCode: p.PlanCode, PlanName: p.PlanName,
+			RequestsTotal: p.RequestsTotal, RequestsUsed: p.RequestsUsed, Models: p.Models,
+			StartsAt: p.StartsAt, ExpiresAt: p.ExpiresAt, Exhausted: p.CostExhausted(),
+		})
+		left += p.RequestsLeft()
+		if p.ExpiresAt > latest {
+			latest = p.ExpiresAt
+		}
+	}
+	var expires any
+	if latest != "" {
+		expires = latest
+	}
+	billing := u.Billing
+	if billing == "" {
+		billing = store.BillingStandard
+	}
+	return map[string]any{
+		"user":          map[string]any{"id": u.ID, "email": u.Email, "name": u.Name, "billing": billing},
+		"passes":        views,
+		"requests_left": left,
+		"expires_at":    expires,
+	}, nil
+}
+
+func (a *App) handleDesktopAccount(w http.ResponseWriter, r *http.Request, ac *apigate.AuthContext) {
+	acct, err := a.desktopAccount(ac.User, time.Now())
+	if err != nil {
+		desktopError(w, http.StatusInternalServerError, "server_error", "gagal memuat akun")
+		return
+	}
+	writeJSON(w, http.StatusOK, acct)
+}
+
+func (a *App) handleDesktopPlans(w http.ResponseWriter, r *http.Request, ac *apigate.AuthContext) {
+	plans, err := a.st.ListActivePlans()
+	if err != nil {
+		desktopError(w, http.StatusInternalServerError, "server_error", "gagal memuat paket")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"plans": plans})
+}
+
+// orderView bentuk Order untuk klien; qris hanya untuk detail satu order.
+func orderView(o *store.Order, withQRIS bool) map[string]any {
+	v := map[string]any{
+		"id":          o.ID,
+		"plan_code":   o.PlanCode,
+		"amount_idr":  o.AmountIDR,
+		"status":      o.Status,
+		"payment_url": o.PaymentURL,
+		"expires_at":  o.ExpiresAt,
+		"created_at":  o.CreatedAt,
+		"paid_at":     nil,
+	}
+	if o.PaidAt != "" {
+		v["paid_at"] = o.PaidAt
+	}
+	if withQRIS {
+		v["qris"] = o.QRIS
+	}
+	return v
+}
+
+// handleDesktopCreateOrder POST /api/desktop/orders.
+func (a *App) handleDesktopCreateOrder(w http.ResponseWriter, r *http.Request, ac *apigate.AuthContext) {
+	rlKey := "u" + fmtInt(ac.User.ID)
+	if ok, _ := desktopOrderRate.blocked(rlKey); ok {
+		desktopError(w, http.StatusTooManyRequests, "rate_limited", "terlalu sering membuat order; coba lagi sebentar")
+		return
+	}
+	desktopOrderRate.hit(rlKey)
+	var req struct {
+		PlanCode string `json:"plan_code"`
+	}
+	if err := decodeBody(w, r, &req); err != nil || strings.TrimSpace(req.PlanCode) == "" {
+		desktopError(w, http.StatusBadRequest, "invalid_request", "plan_code wajib")
+		return
+	}
+	if ac.User.Billing != store.BillingPrepaid {
+		// pass hanya berlaku untuk akun prabayar — jangan menerima uang sia-sia
+		desktopError(w, http.StatusConflict, "plan_unavailable", "paket hanya tersedia untuk akun JenderalCode Cloud (prabayar)")
+		return
+	}
+	plan, err := a.st.GetPlanByCode(strings.TrimSpace(req.PlanCode))
+	if err != nil || !plan.Active {
+		desktopError(w, http.StatusConflict, "plan_unavailable", "paket tidak tersedia")
+		return
+	}
+	cfg := a.sumopodConfig()
+	if cfg.APIKey == "" {
+		desktopError(w, http.StatusServiceUnavailable, "payment_unavailable", "pembayaran belum dikonfigurasi")
+		return
+	}
+	now := time.Now()
+	o, err := a.st.CreatePendingOrder(ac.User.ID, plan, now, defaultPaymentTTL, maxPendingOrders)
+	if err != nil {
+		slog.Error("membuat order gagal", "err", err)
+		desktopError(w, http.StatusInternalServerError, "server_error", "gagal membuat order")
+		return
+	}
+	ctx, cancel := context.WithTimeout(r.Context(), 25*time.Second)
+	defer cancel()
+	pay, err := newSumopodClient(cfg).CreatePayment(ctx, o.ID, o.AmountIDR)
+	if err != nil {
+		slog.Error("SumoPod: membuat pembayaran gagal", "order", o.ID, "err", err)
+		_, _ = a.st.SetOrderStatusFromPending(o.ID, store.OrderFailed)
+		desktopError(w, http.StatusServiceUnavailable, "payment_unavailable", "gateway pembayaran sedang bermasalah; coba lagi nanti")
+		return
+	}
+	exp := pay.ExpiresAt
+	if exp.IsZero() || exp.Before(now) {
+		exp = now.Add(defaultPaymentTTL)
+	}
+	if err := a.st.SetOrderPayment(o.ID, pay.ID, pay.PaymentCode, pay.PaymentURL, exp); err != nil {
+		desktopError(w, http.StatusInternalServerError, "server_error", "gagal menyimpan order")
+		return
+	}
+	o, _ = a.st.GetOrder(o.ID)
+	_ = a.st.Audit(ac.User.ID, "billing.order.create", "orders/"+o.ID, nil, map[string]any{"plan": plan.Code, "amount": o.AmountIDR})
+	writeJSON(w, http.StatusCreated, map[string]any{"order": orderView(o, true)})
+}
+
+func (a *App) handleDesktopListOrders(w http.ResponseWriter, r *http.Request, ac *apigate.AuthContext) {
+	_, _ = a.st.ExpirePendingOrders(time.Now())
+	orders, err := a.st.ListOrdersByUser(ac.User.ID, desktopOrderList)
+	if err != nil {
+		desktopError(w, http.StatusInternalServerError, "server_error", "gagal memuat order")
+		return
+	}
+	out := make([]map[string]any, 0, len(orders))
+	for _, o := range orders {
+		out = append(out, orderView(o, false))
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"orders": out})
+}
+
+func (a *App) handleDesktopGetOrder(w http.ResponseWriter, r *http.Request, ac *apigate.AuthContext) {
+	o, err := a.st.GetOrder(r.PathValue("id"))
+	if err != nil || o.UserID != ac.User.ID {
+		desktopError(w, http.StatusNotFound, "not_found", "order tidak ditemukan")
+		return
+	}
+	if o.Status == store.OrderPending {
+		now := time.Now()
+		if !store.ParseBillingTime(o.ExpiresAt).After(now) {
+			if _, err := a.st.SetOrderStatusFromPending(o.ID, store.OrderExpired); err == nil {
+				o, _ = a.st.GetOrder(o.ID)
+			}
+		}
+		// TODO(sumopod-status): spesifikasi mengizinkan router menanyakan
+		// status ke SumoPod bila belum ada webhook untuk order pending yang
+		// berumur > 30 dtk. Endpoint status SumoPod belum terdokumentasi
+		// (docs.sumopod.com hanya menyebut create + webhook), jadi sengaja
+		// belum diimplementasikan — status hanya berubah lewat webhook.
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"order": orderView(o, true)})
+}
+
+// handleDesktopLogout POST /api/desktop/logout — cabut token pemanggil.
+func (a *App) handleDesktopLogout(w http.ResponseWriter, r *http.Request, ac *apigate.AuthContext) {
+	if err := a.st.RevokeAPIKey(ac.Key.ID); err != nil && !errors.Is(err, store.ErrNotFound) {
+		desktopError(w, http.StatusInternalServerError, "server_error", "gagal mencabut token")
+		return
+	}
+	a.gate.InvalidateKey(ac.Key.KeyHash)
+	_ = a.st.Audit(ac.User.ID, "key.desktop.revoke", "keys/"+fmtInt(ac.Key.ID), nil, nil)
+	w.WriteHeader(http.StatusNoContent)
+}

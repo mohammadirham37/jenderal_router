@@ -21,6 +21,10 @@ type User struct {
 	Status         string `json:"status"`
 	DefaultComboID *int64 `json:"default_combo_id"`
 	CreatedAt      string `json:"created_at"`
+	// Billing "standard" (kuota biasa) atau "prepaid" (wajib pass aktif).
+	Billing string `json:"billing"`
+	// Name nama tampilan (dari profil Google login desktop); boleh kosong.
+	Name string `json:"name"`
 }
 
 // CreateUser membuat user baru dengan hash password Argon2id.
@@ -55,9 +59,9 @@ const SetupDoneKey = "setup_completed"
 func (s *Store) GetUser(id int64) (*User, error) {
 	u := &User{}
 	var combo sql.NullInt64
-	err := s.DB.QueryRow(`SELECT id, email, password_hash, role, status, default_combo_id, created_at
+	err := s.DB.QueryRow(`SELECT id, email, password_hash, role, status, default_combo_id, created_at, billing, name
 		FROM users WHERE id = ?`, id).
-		Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.Status, &combo, &u.CreatedAt)
+		Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.Status, &combo, &u.CreatedAt, &u.Billing, &u.Name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -75,9 +79,9 @@ func (s *Store) GetUser(id int64) (*User, error) {
 func (s *Store) GetUserByEmail(email string) (*User, error) {
 	u := &User{}
 	var combo sql.NullInt64
-	err := s.DB.QueryRow(`SELECT id, email, password_hash, role, status, default_combo_id, created_at
+	err := s.DB.QueryRow(`SELECT id, email, password_hash, role, status, default_combo_id, created_at, billing, name
 		FROM users WHERE email = ?`, email).
-		Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.Status, &combo, &u.CreatedAt)
+		Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.Status, &combo, &u.CreatedAt, &u.Billing, &u.Name)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, ErrNotFound
 	}
@@ -93,7 +97,7 @@ func (s *Store) GetUserByEmail(email string) (*User, error) {
 
 // ListUsers mengembalikan semua user urut email.
 func (s *Store) ListUsers() ([]*User, error) {
-	rows, err := s.DB.Query(`SELECT id, email, password_hash, role, status, default_combo_id, created_at
+	rows, err := s.DB.Query(`SELECT id, email, password_hash, role, status, default_combo_id, created_at, billing, name
 		FROM users ORDER BY email`)
 	if err != nil {
 		return nil, err
@@ -103,7 +107,7 @@ func (s *Store) ListUsers() ([]*User, error) {
 	for rows.Next() {
 		u := &User{}
 		var combo sql.NullInt64
-		if err := rows.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.Status, &combo, &u.CreatedAt); err != nil {
+		if err := rows.Scan(&u.ID, &u.Email, &u.PasswordHash, &u.Role, &u.Status, &combo, &u.CreatedAt, &u.Billing, &u.Name); err != nil {
 			return nil, err
 		}
 		if combo.Valid {
@@ -311,12 +315,14 @@ type PublicUser struct {
 	Status         string `json:"status"`
 	DefaultComboID *int64 `json:"default_combo_id"`
 	CreatedAt      string `json:"created_at"`
+	Billing        string `json:"billing"`
+	Name           string `json:"name,omitempty"`
 }
 
 // Public menghapus hash password untuk respons API.
 func (u *User) Public() *PublicUser {
 	return &PublicUser{ID: u.ID, Email: u.Email, Role: u.Role, Status: u.Status,
-		DefaultComboID: u.DefaultComboID, CreatedAt: u.CreatedAt}
+		DefaultComboID: u.DefaultComboID, CreatedAt: u.CreatedAt, Billing: u.Billing, Name: u.Name}
 }
 
 // CountActiveSuperAdmins jumlah super_admin berstatus aktif — penjaga agar

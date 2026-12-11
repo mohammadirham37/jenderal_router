@@ -109,6 +109,8 @@ func (a *App) RunBackground(ctx context.Context) {
 	purge := time.NewTicker(10 * time.Minute)
 	backup := time.NewTicker(time.Hour)
 	circuit := time.NewTicker(30 * time.Second)
+	orders := time.NewTicker(time.Minute)
+	defer orders.Stop()
 	defer purge.Stop()
 	defer backup.Stop()
 	defer circuit.Stop()
@@ -124,6 +126,13 @@ func (a *App) RunBackground(ctx context.Context) {
 				for _, p := range providers {
 					metrics.setCircuit(p.ID, a.breakers.For(p.ID).IsOpen())
 				}
+			}
+		case <-orders.C:
+			// order pembayaran pending yang lewat batas waktu → expired
+			if n, err := a.st.ExpirePendingOrders(time.Now()); err != nil {
+				slog.Error("mengakhiri order kedaluwarsa gagal", "err", err)
+			} else if n > 0 {
+				slog.Info("order pembayaran kedaluwarsa", "count", n)
 			}
 		case <-purge.C:
 			if n, err := a.st.PurgeExpiredSessions(); err == nil && n > 0 {

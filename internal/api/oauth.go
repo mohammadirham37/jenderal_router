@@ -7,6 +7,11 @@ package api
 //                        bila belum ada, lalu buat session dan redirect ke /chat.
 //
 // Password user OAuth diisi acak tak-terpakai (login tetap via Google).
+//
+// Alur JenderalCode Desktop (GET /desktop/login, desktop.go) memakai client
+// dan callback yang sama; callback mengenalinya dari cookie jr_desktop_login
+// yang terikat ke state OAuth. Di alur itu semua email Google terverifikasi
+// diterima (aturan khusus Unsoed hanya untuk login web).
 
 import (
 	"crypto/rand"
@@ -18,6 +23,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/jenderal/jenderalrouter/internal/crypto"
 	"github.com/jenderal/jenderalrouter/internal/store"
@@ -112,25 +118,19 @@ func (a *App) handleGoogleAuth(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, googleAuthURL+"?"+q.Encode(), http.StatusFound)
 }
 
-// handleGoogleCallback GET /google/callback — tukar code jadi session.
-func (a *App) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
-	// validasi state (CSRF OAuth)
-	ck, err := r.Cookie(oauthStateCookie)
-	if err != nil || ck.Value == "" || ck.Value != r.URL.Query().Get("state") {
-		renderOAuthError(w, "State OAuth tidak sah — mulai ulang dari halaman masuk.")
-		return
-	}
-	http.SetCookie(w, &http.Cookie{Name: oauthStateCookie, Value: "", Path: "/", MaxAge: -1})
+// googleProfile profil Google hasil tukar code.
+type googleProfile struct {
+	Email         string
+	EmailVerified bool
+	Name          string
+}
 
-	code := r.URL.Query().Get("code")
-	if code == "" {
-		renderOAuthError(w, "Google tidak mengirimkan kode otorisasi.")
-		return
-	}
+// fetchGoogleProfile menukar code OAuth menjadi profil Google. msg berisi
+// pesan error untuk pengguna bila gagal.
+func (a *App) fetchGoogleProfile(r *http.Request, code string) (*googleProfile, string) {
 	clientID, clientSecret := a.googleCreds()
 	if clientID == "" || clientSecret == "" {
-		renderOAuthError(w, "Login Google belum dikonfigurasi oleh admin.")
-		return
+		return nil, "Login Google belum dikonfigurasi oleh admin."
 	}
 
 	// tukar code → access token
@@ -143,16 +143,14 @@ func (a *App) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 	}
 	tokResp, err := http.PostForm(googleTokenURL, form)
 	if err != nil {
-		renderOAuthError(w, "gagal menghubungi Google: "+err.Error())
-		return
+		return nil, "gagal menghubungi Google: " + err.Error()
 	}
 	defer tokResp.Body.Close()
 	var tok struct {
 		AccessToken string `json:"access_token"`
 	}
 	if err := json.NewDecoder(tokResp.Body).Decode(&tok); err != nil || tok.AccessToken == "" {
-		renderOAuthError(w, "respons token Google tidak sah.")
-		return
+		return nil, "respons token Google tidak sah."
 	}
 
 	// profil email dari endpoint userinfo
@@ -160,19 +158,53 @@ func (a *App) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
 	ureq.Header.Set("Authorization", "Bearer "+tok.AccessToken)
 	uresp, err := http.DefaultClient.Do(ureq)
 	if err != nil {
-		renderOAuthError(w, "gagal mengambil profil Google.")
-		return
+		return nil, "gagal mengambil profil Google."
 	}
 	defer uresp.Body.Close()
 	var prof struct {
 		Email         string `json:"email"`
 		EmailVerified bool   `json:"email_verified"`
+		Name          string `json:"name"`
 	}
 	if err := json.NewDecoder(io.LimitReader(uresp.Body, 64<<10)).Decode(&prof); err != nil || prof.Email == "" {
-		renderOAuthError(w, "profil Google tidak sah.")
+		return nil, "profil Google tidak sah."
+	}
+	return &googleProfile{
+		Email:         strings.ToLower(strings.TrimSpace(prof.Email)),
+		EmailVerified: prof.EmailVerified,
+		Name:          strings.TrimSpace(prof.Name),
+	}, ""
+}
+
+// handleGoogleCallback GET /google/callback — tukar code jadi session (web)
+// atau jadi kode otorisasi desktop (cookie alur desktop, lihat desktop.go).
+func (a *App) handleGoogleCallback(w http.ResponseWriter, r *http.Request) {
+	// validasi state (CSRF OAuth)
+	ck, err := r.Cookie(oauthStateCookie)
+	if err != nil || ck.Value == "" || ck.Value != r.URL.Query().Get("state") {
+		renderOAuthError(w, "State OAuth tidak sah — mulai ulang dari halaman masuk.")
 		return
 	}
-	email := strings.ToLower(strings.TrimSpace(prof.Email))
+	http.SetCookie(w, &http.Cookie{Name: oauthStateCookie, Value: "", Path: "/", MaxAge: -1})
+
+	// alur desktop dikenali dari cookie yang terikat ke state OAuth ini
+	if dl := desktopLoginFromCookie(r, ck.Value, time.Now()); dl != nil {
+		clearDesktopLoginCookie(w)
+		a.finishDesktopLogin(w, r, dl)
+		return
+	}
+
+	code := r.URL.Query().Get("code")
+	if code == "" {
+		renderOAuthError(w, "Google tidak mengirimkan kode otorisasi.")
+		return
+	}
+	prof, msg := googleProfileFetcher(a, r, code)
+	if prof == nil {
+		renderOAuthError(w, msg)
+		return
+	}
+	email := prof.Email
 
 	// whitelist domain Unsoed
 	if !emailDomainAllowed(email) {
