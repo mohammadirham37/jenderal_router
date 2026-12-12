@@ -26,6 +26,25 @@
 	}
 	$effect(() => { void days; void page.params.id; reload(); });
 
+	// ---- jatah per 5 jam (akun prabayar / Unsoed): res.cloud ----
+	let nowMs = $state(Date.now());
+	$effect(() => {
+		const t = setInterval(() => (nowMs = Date.now()), 30_000);
+		return () => clearInterval(t);
+	});
+	const cloudPasses = $derived(
+		[...(res?.cloud?.passes ?? [])].sort((a: any, b: any) => (a.free === b.free ? 0 : a.free ? 1 : -1))
+	);
+	const cloudPerWindow = $derived(cloudPasses.reduce((n: number, p: any) => n + (p.window_hours > 0 ? p.requests_total : 0), 0));
+	const cloudUsed = $derived(cloudPasses.reduce((n: number, p: any) => n + (p.requests_used || 0), 0));
+	const passPct = (p: any) => (p.requests_total > 0 ? Math.min(100, (p.requests_used / p.requests_total) * 100) : 0);
+	const hhmm = (iso: string) => new Date(iso).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' });
+	const until = (iso: string) => {
+		const m = Math.max(0, Math.round((new Date(iso).getTime() - nowMs) / 60_000));
+		return m >= 60 ? `${Math.floor(m / 60)} j ${m % 60} m` : `${m} m`;
+	};
+	const daysLeft = (iso: string) => Math.max(0, Math.ceil((new Date(iso).getTime() - nowMs) / 86_400_000));
+
 	// ---- riwayat chat (setiap akses tercatat di audit log) ----
 	let convs = $state<any[] | null>(null);
 	let convErr = $state('');
@@ -137,8 +156,77 @@
 		</div>
 	</div>
 
+	{#if res.cloud}
+		{@const c = res.cloud}
+		<div class="card" style="margin-top:14px">
+			<div class="kv">
+				<h2 style="margin:0"><Timer size={16} /> Kuota per {c.window_hours} jam</h2>
+				<span class="grow"></span>
+				<span class="badge info">{c.prepaid ? 'prabayar · semua model' : `Unsoed · ${(c.models ?? []).join(', ')}`}</span>
+			</div>
+			<div class="csum small">
+				<div><span class="muted">Jatah per jendela</span><b class="mono">{fmtNum(cloudPerWindow)}</b></div>
+				<div><span class="muted">Terpakai di jendela ini</span><b class="mono">{fmtNum(cloudUsed)}</b></div>
+				<div><span class="muted">Sisa sekarang</span><b class="mono" class:hotx={c.requests_left === 0}>{fmtNum(c.requests_left)}</b></div>
+				<div><span class="muted">Paket berbayar</span><b>{c.paid ? c.paid.name : '—'}</b></div>
+			</div>
+			{#each cloudPasses as p (p.plan_code + p.name + p.starts_at)}
+				<div class="quota">
+					<div class="kv small">
+						<strong>{p.free ? 'Gratis' : `Paket ${p.name}`}</strong>
+						<span class="muted mono">{p.plan_code}</span>
+						<span class="grow"></span>
+						{#if p.window_hours > 0}
+							{#if p.window_resets_at}
+								<span class={p.requests_left === 0 ? 'badge err' : 'badge ok'}>{p.requests_left === 0 ? 'habis' : 'jendela berjalan'}</span>
+							{:else}
+								<span class="badge">belum dipakai</span>
+							{/if}
+						{/if}
+					</div>
+					<div class="qrow small">
+						<span class="qlbl muted">Request</span>
+						<div class="meter"><div class="fill" class:hot={passPct(p) >= 90} style="width:{passPct(p)}%"></div></div>
+						<span class="mono">{fmtNum(p.requests_used)} / {fmtNum(p.requests_total)}{p.window_hours > 0 ? ` per ${p.window_hours} jam` : ''}</span>
+					</div>
+					<div class="pgrid small">
+						<span class="muted">Sisa</span><span class="mono">{fmtNum(p.requests_left)} request</span>
+						{#if p.window_hours > 0}
+							<span class="muted">Jendela</span>
+							<span>
+								{#if p.window_started_at && p.window_resets_at}
+									mulai {hhmm(p.window_started_at)} · terisi penuh lagi {hhmm(p.window_resets_at)}
+									<span class="muted">(dalam {until(p.window_resets_at)})</span>
+								{:else}
+									belum berjalan — jendela {p.window_hours} jam dimulai saat request pertama
+								{/if}
+							</span>
+						{/if}
+						<span class="muted">Model</span>
+						<span class="mono">{(p.models ?? []).length ? p.models.join(', ') : 'semua model'}</span>
+						<span class="muted">Berlaku</span>
+						<span>
+							{#if p.expires_at}
+								{fmtTs(p.starts_at)} – {fmtTs(p.expires_at)} <span class="muted">(sisa {daysLeft(p.expires_at)} hari)</span>
+							{:else}
+								sejak {fmtTs(p.starts_at)} · tanpa batas waktu
+							{/if}
+						</span>
+					</div>
+				</div>
+			{:else}
+				<div class="muted small">Belum ada pass aktif.</div>
+			{/each}
+			<div class="muted small cnote">
+				Jatah dihitung per jendela bergulir {c.window_hours} jam: jendela dimulai pada request pertama, dan saat berakhir
+				pemakaian kembali ke 0. Jatah gratis dan paket dijumlahkan.
+				{#if c.prepaid}Akun prabayar memakai pass untuk semua model, jadi kuota harian di bawah tidak dipakai.{:else}Model lain tetap memakai kuota harian di bawah.{/if}
+			</div>
+		</div>
+	{/if}
+
 	<div class="card" style="margin-top:14px">
-		<h2><Gauge size={16} /> {t('quota')}</h2>
+		<h2><Gauge size={16} /> {t('quota')}{#if res.cloud}{res.cloud.prepaid ? ' harian (tidak dipakai, akun prabayar)' : ' harian (model lain)'}{/if}</h2>
 		{#each res.quotas as q (q.id)}
 			<div class="quota">
 				<div class="kv small">
@@ -347,6 +435,12 @@
 	.meter { flex: 1; height: 8px; border-radius: 999px; background: var(--surface-2); overflow: hidden; }
 	.fill { height: 100%; background: var(--grad-accent); }
 	.fill.hot { background: var(--err); }
+	.csum { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 8px; margin: 12px 0 6px; }
+	.csum > div { display: flex; flex-direction: column; gap: 2px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 8px; }
+	.csum b { font-size: 16px; }
+	.hotx { color: var(--err); }
+	.pgrid { display: grid; grid-template-columns: 74px 1fr; gap: 4px 10px; margin-top: 8px; }
+	.cnote { margin-top: 8px; padding-top: 8px; border-top: 1px solid var(--border); }
 	.conv { max-height: 65vh; overflow: auto; display: flex; flex-direction: column; gap: 10px; }
 	.cmsg { border: 1px solid var(--border); border-radius: 10px; padding: 8px 12px; }
 	.cmsg.user { background: var(--surface-2); }

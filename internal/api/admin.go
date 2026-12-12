@@ -1001,6 +1001,8 @@ func (a *App) handleUserUsageDetail(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, 200, map[string]any{
 		"user": u.Public(), "days": days, "usage": detail,
 		"quotas": quotas, "keys": keys, "recent_logs": logs,
+		// jatah per 5 jam (akun prabayar / Unsoed), null untuk akun lain
+		"cloud": a.meCloudView(u, time.Now()),
 		"log_content": logContent, "log_content_global": a.contentLogGlobal(),
 	})
 }

@@ -130,17 +130,25 @@ func (a *App) meCloudView(u *store.User, now time.Time) map[string]any {
 		RequestsLeft   int     `json:"requests_left"`
 		WindowHours    int     `json:"window_hours"`
 		WindowResetsAt *string `json:"window_resets_at"`
-		ExpiresAt      *string `json:"expires_at"`
+		// detail untuk halaman admin (users/[id])
+		WindowStartedAt *string  `json:"window_started_at"`
+		StartsAt        string   `json:"starts_at"`
+		ExpiresAt       *string  `json:"expires_at"`
+		PlanCode        string   `json:"plan_code"`
+		Models          []string `json:"models"`
 	}
 	list := []passOut{}
 	left := 0
 	var paid any // nil → JSON null
 	for _, p := range passes {
 		po := passOut{Name: p.PlanName, Free: p.IsFreePass(), RequestsTotal: p.RequestsTotal, RequestsUsed: p.RequestsUsed,
-			RequestsLeft: p.RequestsLeft(), WindowHours: p.WindowHours}
+			RequestsLeft: p.RequestsLeft(), WindowHours: p.WindowHours,
+			StartsAt: p.StartsAt, PlanCode: p.PlanCode, Models: p.Models}
 		if t := p.WindowEndsAt(); !t.IsZero() {
 			s := store.BillingTime(t)
 			po.WindowResetsAt = &s
+			ws := p.WindowStart
+			po.WindowStartedAt = &ws
 		}
 		if !po.Free {
 			e := p.ExpiresAt
@@ -172,6 +180,7 @@ func (a *App) meCloudView(u *store.User, now time.Time) map[string]any {
 		"plan":          plan,
 		// akun standard (Unsoed): model lain tetap memakai kuota harian
 		"other_models_use_quota": u.Billing != store.BillingPrepaid,
+		"prepaid":                u.Billing == store.BillingPrepaid,
 	}
 }
 
