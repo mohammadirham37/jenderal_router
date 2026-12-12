@@ -522,6 +522,24 @@ func (a *App) handleDesktopCreateOrder(w http.ResponseWriter, r *http.Request, a
 		return
 	}
 	now := time.Now()
+	// Satu paket berbayar sekaligus: selama pass berbayar masih berlaku (pass
+	// berjendela selalu terisi lagi; pass tanpa jendela sampai jatahnya habis)
+	// order baru ditolak.
+	if passes, err := a.st.ActivePasses(ac.User.ID, now); err == nil {
+		if p := activePaidPass(passes); p != nil {
+			desktopError(w, http.StatusConflict, "plan_active",
+				"paket "+p.PlanName+" masih aktif sampai "+
+					store.ParseBillingTime(p.ExpiresAt).In(time.FixedZone("WIB", 7*3600)).Format("2 Jan 2006 15:04")+
+					" WIB; paket baru bisa dibeli setelah berakhir")
+			return
+		}
+	}
+	// Order yang belum dibayar untuk paket yang sama dipakai lagi, supaya
+	// user tidak membayar dua QR berbeda.
+	if pending := a.reusablePendingOrder(ac.User.ID, plan.Code, now); pending != nil {
+		writeJSON(w, http.StatusOK, map[string]any{"order": orderView(pending, true)})
+		return
+	}
 	o, err := a.st.CreatePendingOrder(ac.User.ID, plan, now, defaultPaymentTTL, maxPendingOrders)
 	if err != nil {
 		slog.Error("membuat order gagal", "err", err)
@@ -556,6 +574,37 @@ func (a *App) handleDesktopCreateOrder(w http.ResponseWriter, r *http.Request, a
 	o, _ = a.st.GetOrder(o.ID)
 	_ = a.st.Audit(ac.User.ID, "billing.order.create", "orders/"+o.ID, nil, map[string]any{"plan": plan.Code, "amount": o.AmountIDR})
 	writeJSON(w, http.StatusCreated, map[string]any{"order": orderView(o, true)})
+}
+
+// activePaidPass pass berbayar yang masih berlaku dan masih bisa dipakai.
+func activePaidPass(passes []*store.Pass) *store.Pass {
+	for _, p := range passes {
+		if p.IsFreePass() {
+			continue
+		}
+		if p.WindowHours > 0 || p.RequestsLeft() > 0 {
+			return p
+		}
+	}
+	return nil
+}
+
+// reusablePendingOrder order pending user untuk paket yang sama yang masih
+// berlaku cukup lama (≥ 10 menit) dan sudah punya pembayaran.
+func (a *App) reusablePendingOrder(userID int64, planCode string, now time.Time) *store.Order {
+	orders, err := a.st.ListOrdersByUser(userID, desktopOrderList)
+	if err != nil {
+		return nil
+	}
+	for _, o := range orders {
+		if o.Status != store.OrderPending || o.PlanCode != planCode || o.PaymentURL == "" && o.QRIS == "" {
+			continue
+		}
+		if store.ParseBillingTime(o.ExpiresAt).After(now.Add(10 * time.Minute)) {
+			return o
+		}
+	}
+	return nil
 }
 
 func (a *App) handleDesktopListOrders(w http.ResponseWriter, r *http.Request, ac *apigate.AuthContext) {

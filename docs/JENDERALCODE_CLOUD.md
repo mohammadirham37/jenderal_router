@@ -110,6 +110,11 @@ menandai order lunas dan membuat pass dalam satu transaksi (idempoten, nominal
 harus sama persis). Order pending yang lewat batas waktu ditandai `expired`
 tiap menit; pembayaran yang tetap masuk setelahnya tetap dihormati.
 
+Satu paket berbayar sekaligus: `POST /api/desktop/orders` menjawab `409
+plan_active` selama pass berbayar masih berlaku (pass berjendela sampai
+berakhir, pass lain sampai jatahnya habis), dan mengembalikan order pending
+yang sama (`200`) untuk paket yang sama bila masih berlaku ≥ 10 menit.
+
 Payload QRIS: respons `POST /api/v1/payments` produksi tidak berisi QR
 (`payment_code` kosong; hanya `payment_link_url`). Router lalu mengambil
 halaman checkout (`https`, hanya domain `pymnt.app`/`sumopod.com`), men-decode

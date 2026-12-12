@@ -845,3 +845,49 @@ func TestWebhookEventIgnoresNonPaymentStatus(t *testing.T) {
 		}
 	}
 }
+
+func TestDesktopOrderReusedThenBlockedWhilePlanActive(t *testing.T) {
+	app, st, _ := appTestEnv(t)
+	_, tok := prepaidKey(t, st, "sekali@gmail.com")
+	h := app.Handler()
+	var calls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		n := calls.Add(1)
+		fmt.Fprintf(w, `{"data":{"id":"pay_%d","payment_code":"QRIS%d","payment_link_url":"https://pay.example/%d"}}`, n, n, n)
+	}))
+	defer srv.Close()
+	_ = st.SetSetting(settingSumopodBaseURL, srv.URL)
+	setEncrypted(t, st, settingSumopodAPIKey, "kunci-uji")
+	setEncrypted(t, st, settingSumopodWebhookSecret, testWebhookSecret())
+	body := []byte(`{"plan_code":"monthly-400"}`)
+
+	orderID := func(w *httptest.ResponseRecorder) string {
+		var resp struct {
+			Order map[string]any `json:"order"`
+		}
+		_ = json.Unmarshal(w.Body.Bytes(), &resp)
+		id, _ := resp.Order["id"].(string)
+		return id
+	}
+	w := doJSON(t, h, "POST", "/api/desktop/orders", tok, body)
+	if w.Code != 201 {
+		t.Fatalf("order pertama: %d %s", w.Code, w.Body.String())
+	}
+	first := orderID(w)
+	// order kedua sebelum membayar: order yang sama, SumoPod tidak dipanggil lagi
+	w = doJSON(t, h, "POST", "/api/desktop/orders", tok, body)
+	if w.Code != 200 || orderID(w) != first || calls.Load() != 1 {
+		t.Fatalf("order ulang: %d %s (SumoPod %d kali)", w.Code, orderID(w), calls.Load())
+	}
+	// dibayar → paket aktif → order baru ditolak
+	b, _ := json.Marshal(map[string]any{"type": "payment.completed", "data": map[string]any{
+		"payment_id": "pay_1", "order_id": first, "amount": 25000, "status": "completed",
+		"paid_at": time.Now().UTC().Format(time.RFC3339)}})
+	if w := postWebhook(t, h, b, time.Now().Unix(), ""); w.Code != 200 {
+		t.Fatalf("webhook: %d %s", w.Code, w.Body.String())
+	}
+	w = doJSON(t, h, "POST", "/api/desktop/orders", tok, body)
+	if w.Code != 409 || errCode(t, w) != "plan_active" || calls.Load() != 1 {
+		t.Fatalf("paket aktif: %d %s", w.Code, w.Body.String())
+	}
+}
