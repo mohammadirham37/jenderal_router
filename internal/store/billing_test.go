@@ -367,3 +367,38 @@ func TestPaidWindowPassFromOrder(t *testing.T) {
 		t.Fatalf("pass bulanan = %+v", ps)
 	}
 }
+
+// Order pending tidak menumpuk: kedaluwarsa setelah PendingOrderMaxAge walau
+// QR berlaku 24 jam, dan order lain user ikut berakhir saat satu dibayar.
+func TestPendingOrdersDoNotPileUp(t *testing.T) {
+	s := newTestStore(t)
+	u := newPrepaidUser(t, s, "pile@test")
+	plan, _ := s.GetPlanByCode("daily-400")
+	now := time.Now()
+	a, err := s.CreatePendingOrder(u.ID, plan, now, 24*time.Hour, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	b, _ := s.CreatePendingOrder(u.ID, plan, now.Add(time.Second), 24*time.Hour, 0)
+	c, _ := s.CreatePendingOrder(u.ID, plan, now.Add(2*time.Second), 24*time.Hour, 0)
+	if n, _ := s.ExpirePendingOrders(now.Add(30 * time.Minute)); n != 0 {
+		t.Fatalf("terlalu cepat kedaluwarsa: %d", n)
+	}
+	// satu dibayar → yang lain berakhir
+	if changed, err := s.MarkOrderPaid(b.ID, b.AmountIDR, "", now); err != nil || !changed {
+		t.Fatalf("lunas: %v %v", changed, err)
+	}
+	for _, id := range []string{a.ID, c.ID} {
+		if o, _ := s.GetOrder(id); o.Status != OrderExpired {
+			t.Errorf("%s status %s, mau expired", id, o.Status)
+		}
+	}
+	// umur: order 24 jam berakhir setelah PendingOrderMaxAge
+	d, _ := s.CreatePendingOrder(u.ID, plan, now, 24*time.Hour, 0)
+	if n, _ := s.ExpirePendingOrders(now.Add(PendingOrderMaxAge + time.Minute)); n != 1 {
+		t.Fatalf("expire karena umur: n=%d", n)
+	}
+	if o, _ := s.GetOrder(d.ID); o.Status != OrderExpired {
+		t.Fatalf("status %s", o.Status)
+	}
+}

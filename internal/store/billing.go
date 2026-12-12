@@ -25,6 +25,9 @@ const (
 	OrderPaid    = "paid"
 	OrderFailed  = "failed"
 	OrderExpired = "expired"
+
+	// PendingOrderMaxAge batas umur order pending di JenderalRouter.
+	PendingOrderMaxAge = time.Hour
 )
 
 var (
@@ -312,8 +315,14 @@ func (s *Store) ListOrdersByUser(userID int64, limit int) ([]*Order, error) {
 }
 
 // ExpirePendingOrders menandai expired order pending yang lewat batas waktu.
+//
+// Order juga dianggap kedaluwarsa setelah PendingOrderMaxAge sejak dibuat,
+// walau QR di SumoPod berlaku lebih lama (24 jam): daftar order tidak
+// menumpuk. Pembayaran yang tetap masuk belakangan tetap diproses
+// (MarkOrderPaid menerima order expired).
 func (s *Store) ExpirePendingOrders(now time.Time) (int64, error) {
-	res, err := s.DB.Exec(`UPDATE orders SET status = 'expired' WHERE status = 'pending' AND expires_at <= ?`, BillingTime(now))
+	res, err := s.DB.Exec(`UPDATE orders SET status = 'expired' WHERE status = 'pending' AND (expires_at <= ? OR created_at <= ?)`,
+		BillingTime(now), BillingTime(now.Add(-PendingOrderMaxAge)))
 	if err != nil {
 		return 0, err
 	}
@@ -368,6 +377,11 @@ func (s *Store) MarkOrderPaid(id string, amountIDR int64, paymentID string, paid
 	}
 	if _, err := tx.Exec(`UPDATE orders SET status = 'paid', paid_at = ?, pass_id = ?, gateway_payment_id = ? WHERE id = ? AND status <> 'paid'`,
 		BillingTime(starts), passID, paymentID, id); err != nil {
+		return false, err
+	}
+	// order lain yang belum dibayar tidak berguna lagi (satu paket sekaligus)
+	if _, err := tx.Exec(`UPDATE orders SET status = 'expired' WHERE user_id = ? AND status = 'pending' AND id <> ?`,
+		o.UserID, id); err != nil {
 		return false, err
 	}
 	if err := tx.Commit(); err != nil {

@@ -45,7 +45,7 @@ const (
 	desktopLoginTTL    = 10 * time.Minute
 	desktopCodeTTL     = 5 * time.Minute
 	desktopKeyPrefix   = "JenderalCode Desktop · "
-	maxPendingOrders   = 3
+	maxPendingOrders   = 1 // order baru menggantikan order pending lama
 	desktopOrderList   = 20
 )
 
@@ -567,6 +567,10 @@ func (a *App) handleDesktopCreateOrder(w http.ResponseWriter, r *http.Request, a
 	exp := pay.ExpiresAt
 	if exp.IsZero() || exp.Before(now) {
 		exp = now.Add(defaultPaymentTTL)
+	}
+	// QR SumoPod berlaku 24 jam; order di sini cukup sampai PendingOrderMaxAge
+	if limit := now.Add(store.PendingOrderMaxAge); exp.After(limit) {
+		exp = limit
 	}
 	if err := a.st.SetOrderPayment(o.ID, pay.ID, pay.PaymentCode, pay.PaymentURL, exp); err != nil {
 		desktopError(w, http.StatusInternalServerError, "server_error", "gagal menyimpan order")
