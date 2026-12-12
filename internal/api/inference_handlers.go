@@ -60,9 +60,10 @@ func (a *App) infer(w http.ResponseWriter, r *http.Request, inbound translate.Fo
 		a.writeGateError(w, inbound, apigate.ErrModelNotAllowed(internal.Model))
 		return
 	}
-	prepaid := isPrepaid(ac)
-	// kuota (FR-4.4) → 429 quota_exceeded; akun prabayar memakai pass
-	// sebagai kuotanya (dicek di reservePass), bukan kuota standar
+	// request yang dihitung di pass (akun prabayar; model Cloud akun Unsoed)
+	// memakai pass sebagai kuotanya (dicek di reservePass), bukan kuota standar
+	prepaid := a.passMetered(ac.User, internal.Model)
+	// kuota (FR-4.4) → 429 quota_exceeded
 	if !prepaid {
 		if qs := usage.QuotaCheck(a.st, ac.User.ID, ac.Key.ID); !qs.OK {
 			e := &apigate.APIError{Status: 429, Code: "quota_exceeded", Message: qs.Reason, RetryAfter: qs.RetryAfter}

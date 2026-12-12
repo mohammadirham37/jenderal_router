@@ -7,6 +7,7 @@
 	import Stat from '#lib/components/Stat.svelte';
 	import ApiGuide from '#lib/components/ApiGuide.svelte';
 	import JenderalCodePromo from '#lib/components/JenderalCodePromo.svelte';
+	import CloudQuota from '#lib/components/CloudQuota.svelte';
 
 	const origin = browser ? window.location.origin : '';
 	const baseURL = origin + '/v1';
@@ -177,6 +178,16 @@
 			<span class="muted">Base URL:</span><span class="mono">{baseURL}</span>
 		</div>
 	</div>
+
+	{#if usage?.cloud}
+		<div style="margin-top:14px">
+			<CloudQuota cloud={usage.cloud} variant="compact" />
+			<p class="muted small" style="margin:6px 2px 0">
+				API key ini memakai jatah yang sama dengan Chat dan aplikasi JenderalCode untuk <span class="mono">{usage.cloud.models?.[0]}</span>.
+				Bila jatah habis, API menjawab <span class="mono">402 no_active_pass</span> sampai jendela 5 jam berikutnya. Rincian di <a href="/dashboard#kuota">Dashboard</a>.
+			</p>
+		</div>
+	{/if}
 
 	<div style="margin-top:14px"><JenderalCodePromo guideHref="#panduan" /></div>
 

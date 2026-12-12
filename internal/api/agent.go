@@ -356,9 +356,11 @@ func (a *App) handleStartRun(w http.ResponseWriter, r *http.Request) {
 		}
 		userMeta = string(b)
 	}
-	if qs := usage.QuotaCheck(a.st, ai.user.ID, 0); !qs.OK {
-		writeJSON(w, 429, map[string]string{"error": qs.Reason})
-		return
+	if !a.passMetered(ai.user, p.Model) {
+		if qs := usage.QuotaCheck(a.st, ai.user.ID, 0); !qs.OK {
+			writeJSON(w, 429, map[string]string{"error": qs.Reason})
+			return
+		}
 	}
 	if _, err := a.chatRes.Resolve(p.Model); err != nil {
 		writeJSON(w, 404, map[string]string{"error": err.Error()})

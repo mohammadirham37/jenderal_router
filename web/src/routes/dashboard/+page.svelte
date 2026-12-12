@@ -10,6 +10,7 @@
 	import Sparkline from '#lib/components/Sparkline.svelte';
 	import TrafficChart from '#lib/components/TrafficChart.svelte';
 	import QuotaCard from '#lib/components/QuotaCard.svelte';
+	import CloudQuota from '#lib/components/CloudQuota.svelte';
 	import JenderalCodePromo from '#lib/components/JenderalCodePromo.svelte';
 
 	const isAdmin = $derived(!!app.me && roleAtLeast(app.me.role, 'admin'));
@@ -504,7 +505,14 @@
 			<TrafficChart points={myChart.points} series={myChart.series} format={myChart.format} height={170} />
 		</div>
 
-		<QuotaCard quotas={mine?.quotas ?? []} />
+		{#if mine?.cloud}
+			<CloudQuota cloud={mine.cloud} email={app.me?.email ?? ''} />
+		{/if}
+		<QuotaCard
+			quotas={mine?.quotas ?? []}
+			title={mine?.cloud?.other_models_use_quota ? 'Kuota model lain' : 'Kuota saya'}
+			hint={mine?.cloud?.other_models_use_quota ? `Berlaku untuk model selain ${mine.cloud.models?.[0] ?? 'irham-model-flash'} (Chat dan API key). Kuota harian reset tengah malam WIB.` : ''}
+		/>
 
 		<section class="row2 even" style="margin-top:14px">
 			<div class="card">

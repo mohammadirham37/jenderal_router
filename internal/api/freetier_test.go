@@ -1,12 +1,17 @@
 package api
 
 import (
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/jenderal/jenderalrouter/internal/crypto"
 	"github.com/jenderal/jenderalrouter/internal/store"
+	"github.com/jenderal/jenderalrouter/internal/usage"
 )
 
 // noFreeTier mematikan free tier agar test berangkat dari "tanpa pass".
@@ -115,5 +120,79 @@ func TestFreeDailySettingValidated(t *testing.T) {
 	}
 	if n := app.cloudFreeDailyRequests("x@gmail.com"); n != 50 {
 		t.Fatalf("setting tidak terbaca: %d", n)
+	}
+}
+
+// Akun Unsoed (billing standard): model Cloud dihitung di pass (gratis per
+// 5 jam + paket), model lain tetap memakai kuota harian.
+func TestUnsoedCloudModelUsesPass(t *testing.T) {
+	app, st, _ := appTestEnv(t)
+	h := app.Handler()
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"id":"c","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"Halo"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":10}}`)
+	}))
+	defer mock.Close()
+	p := seedMockProvider(t, st, "Mock", "mk", mock.URL)
+	if _, err := st.CreateModel(p.ID, "flash-model", "irham-model-flash", "Flash", 0, 0, 100000, store.ModelCap{}, true); err != nil {
+		t.Fatal(err)
+	}
+	u, err := st.CreateUser("mhs@mhs.unsoed.ac.id", "Sandi-Kuat-123", store.RoleMember)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.SetDefaultQuota(store.DefaultQuota{"day": {RequestLimit: 2}}); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.SetSetting(settingCloudFreeDailyUnsoed, "3")
+	plain, hash, _ := crypto.NewAPIKey()
+	if _, err := st.CreateAPIKey(u.ID, "uji", plain, hash, "", "", "", 0, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+
+	// 3 request model Cloud (lewat alias) memakai pass gratis, bukan kuota harian
+	for i := 0; i < 3; i++ {
+		if w := doJSON(t, h, "POST", "/v1/chat/completions", plain, inferBody("irham-model-flash", false)); w.Code != 200 {
+			t.Fatalf("flash #%d: %d %s", i+1, w.Code, w.Body.String())
+		}
+	}
+	w := doJSON(t, h, "POST", "/v1/chat/completions", plain, inferBody("irham-model-flash", false))
+	if w.Code != 402 || errCode(t, w) != "no_active_pass" || !strings.Contains(w.Body.String(), "Rp25.000") ||
+		!strings.Contains(w.Body.String(), "3 request per 5 jam") {
+		t.Fatalf("jatah habis: %d %s", w.Code, w.Body.String())
+	}
+	// kuota harian (2) masih utuh untuk model lain, lalu habis seperti biasa
+	for i := 0; i < 2; i++ {
+		if w := doJSON(t, h, "POST", "/v1/chat/completions", plain, inferBody("mk/mock-model", false)); w.Code != 200 {
+			t.Fatalf("model lain #%d: %d %s", i+1, w.Code, w.Body.String())
+		}
+	}
+	// pencatatan pemakaian asinkron: tunggu kuota terhitung
+	for deadline := time.Now().Add(5 * time.Second); usage.QuotaCheck(st, u.ID, 0).OK && time.Now().Before(deadline); {
+		time.Sleep(20 * time.Millisecond)
+	}
+	if w := doJSON(t, h, "POST", "/v1/chat/completions", plain, inferBody("mk/mock-model", false)); w.Code != 429 {
+		t.Fatalf("kuota harian model lain: %d %s", w.Code, w.Body.String())
+	}
+	if fp := freePasses(t, st, u.ID, time.Now()); len(fp) != 1 || fp[0].RequestsUsed != 3 {
+		t.Fatalf("pass gratis Unsoed = %+v", fp)
+	}
+
+	// ringkasan untuk dashboard/chat/API
+	cv := app.meCloudView(u, time.Now())
+	if cv == nil || cv["free_requests"] != 3 || cv["requests_left"] != 0 || cv["other_models_use_quota"] != true ||
+		cv["plan"] == nil || cv["paid"] != nil {
+		t.Fatalf("meCloudView = %+v", cv)
+	}
+	if other, _ := st.CreateUser("lain@gmail.com", "Sandi-Kuat-123", store.RoleMember); app.meCloudView(other, time.Now()) != nil {
+		t.Fatal("akun standard non-Unsoed tidak punya ringkasan Cloud")
+	}
+
+	// akun Unsoed boleh membeli paket (lolos cek billing; gateway belum diatur)
+	dp, dh, _ := crypto.NewAPIKey()
+	if _, err := st.CreateDeviceKey(u.ID, desktopKeyPrefix+"Uji", dp, dh, cloudFreeModels...); err != nil {
+		t.Fatal(err)
+	}
+	if w := doJSON(t, h, "POST", "/api/desktop/orders", dp, []byte(`{"plan_code":"monthly-400"}`)); w.Code != 503 || errCode(t, w) != "payment_unavailable" {
+		t.Fatalf("order Unsoed: %d %s", w.Code, w.Body.String())
 	}
 }

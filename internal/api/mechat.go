@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/jenderal/jenderalrouter/internal/router"
+	"github.com/jenderal/jenderalrouter/internal/apigate"
 	"github.com/jenderal/jenderalrouter/internal/store"
 	"github.com/jenderal/jenderalrouter/internal/translate"
 	"github.com/jenderal/jenderalrouter/internal/usage"
@@ -99,10 +100,79 @@ func (a *App) handleMeUsage(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 500, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, 200, map[string]any{
+	out := map[string]any{
 		"quotas": quotas,
 		"today":  map[string]any{"requests": mine.Requests, "tokens_in": mine.TokensIn, "tokens_out": mine.TokensOut},
-	})
+	}
+	if c := a.meCloudView(ai.user, now); c != nil {
+		out["cloud"] = c
+	}
+	writeJSON(w, 200, out)
+}
+
+// meCloudView jatah model Cloud (pass) untuk akun Unsoed/prabayar: dipakai
+// dashboard, chat dan halaman API untuk menjelaskan kuota dan cara membeli
+// paket di aplikasi JenderalCode. nil untuk akun lain.
+func (a *App) meCloudView(u *store.User, now time.Time) map[string]any {
+	if u == nil || (u.Billing != store.BillingPrepaid && !isUnsoedUser(u)) {
+		return nil
+	}
+	a.ensureFreePass(u, now)
+	passes, err := a.st.ActivePasses(u.ID, now)
+	if err != nil {
+		return nil
+	}
+	type passOut struct {
+		Name           string  `json:"name"`
+		Free           bool    `json:"free"`
+		RequestsTotal  int     `json:"requests_total"`
+		RequestsUsed   int     `json:"requests_used"`
+		RequestsLeft   int     `json:"requests_left"`
+		WindowHours    int     `json:"window_hours"`
+		WindowResetsAt *string `json:"window_resets_at"`
+		ExpiresAt      *string `json:"expires_at"`
+	}
+	list := []passOut{}
+	left := 0
+	var paid any // nil → JSON null
+	for _, p := range passes {
+		po := passOut{Name: p.PlanName, Free: p.IsFreePass(), RequestsTotal: p.RequestsTotal, RequestsUsed: p.RequestsUsed,
+			RequestsLeft: p.RequestsLeft(), WindowHours: p.WindowHours}
+		if t := p.WindowEndsAt(); !t.IsZero() {
+			s := store.BillingTime(t)
+			po.WindowResetsAt = &s
+		}
+		if !po.Free {
+			e := p.ExpiresAt
+			po.ExpiresAt = &e
+			if paid == nil {
+				paid = map[string]any{"name": p.PlanName, "expires_at": p.ExpiresAt}
+			}
+		}
+		left += po.RequestsLeft
+		list = append(list, po)
+	}
+	var plan any
+	if plans, err := a.st.ListActivePlans(); err == nil {
+		for _, p := range plans {
+			if p.WindowHours > 0 {
+				plan = map[string]any{"name": p.Name, "price_idr": p.PriceIDR, "requests": p.Requests,
+					"window_hours": p.WindowHours, "duration_days": p.DurationHours / 24, "models": p.Models}
+				break
+			}
+		}
+	}
+	return map[string]any{
+		"models":        cloudFreeModels,
+		"free_requests": a.cloudFreeDailyRequests(u.Email),
+		"window_hours":  cloudWindowHours,
+		"requests_left": left,
+		"passes":        list,
+		"paid":          paid,
+		"plan":          plan,
+		// akun standard (Unsoed): model lain tetap memakai kuota harian
+		"other_models_use_quota": u.Billing != store.BillingPrepaid,
+	}
 }
 
 // handleMeAPIModels daftar model + combo yang bisa dipanggil lewat API /v1
@@ -250,16 +320,31 @@ func (a *App) handleMeChat(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	internal.Messages = withChatSystemPrompt(internal.Messages, a.chatSystemPrompt(ai.user, internal.Tools, custom))
-	// kuota user (FR-4.4)
-	if qs := usage.QuotaCheck(a.st, ai.user.ID, 0); !qs.OK {
-		writeJSON(w, 429, map[string]string{"error": qs.Reason})
-		return
+	// kuota user (FR-4.4); model Cloud akun Unsoed/prabayar memakai pass
+	metered := a.passMetered(ai.user, internal.Model)
+	if !metered {
+		if qs := usage.QuotaCheck(a.st, ai.user.ID, 0); !qs.OK {
+			writeJSON(w, 429, map[string]string{"error": qs.Reason})
+			return
+		}
 	}
 	steps, err := a.chatRes.Resolve(internal.Model)
 	if err != nil {
 		writeJSON(w, 404, map[string]string{"error": err.Error()})
 		return
 	}
+	var meter *passMeter
+	if metered {
+		var apiErr *apigate.APIError
+		if meter, apiErr = a.reserveUserPass(ai.user, internal.Model, time.Now()); apiErr != nil {
+			writeJSON(w, apiErr.Status, map[string]string{"error": apiErr.Message, "code": apiErr.Code})
+			return
+		}
+	}
+	// pesanan pass dikembalikan kecuali jawaban selesai (served = true)
+	served := false
+	var settleCost float64
+	defer func() { meter.settle(served, settleCost) }()
 
 	// pangkas riwayat agar muat di context window model tujuan
 	budget, window := a.chatContextBudget(steps)
@@ -272,6 +357,9 @@ func (a *App) handleMeChat(w http.ResponseWriter, r *http.Request) {
 		TS: start, UserID: ai.user.ID, RequestedModel: internal.Model,
 		Status: http.StatusOK, Stream: internal.Stream, TokensIn: reqTokens,
 		QuotaTargets: []usage.QuotaTarget{{Scope: "user", ScopeID: ai.user.ID}},
+	}
+	if metered {
+		rec.QuotaTargets = nil // dihitung di pass
 	}
 
 	w.Header().Set("Content-Type", "text/event-stream; charset=utf-8")
@@ -446,6 +534,7 @@ func (a *App) handleMeChat(w http.ResponseWriter, r *http.Request) {
 	rec.LatencyMs = time.Since(start).Milliseconds()
 	a.applyCost(&rec, res.ModelPublic)
 	a.rec.Record(rec)
+	served, settleCost = true, rec.CostUSD
 }
 
 // renderMeChunk chunk SSE gaya OpenAI untuk playground.

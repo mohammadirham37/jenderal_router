@@ -12,6 +12,8 @@ package api
 import (
 	"log/slog"
 	"net/http"
+	"strconv"
+	"strings"
 	"time"
 
 	"github.com/jenderal/jenderalrouter/internal/apigate"
@@ -47,26 +49,97 @@ func errNoActivePass() *apigate.APIError {
 		Message: "tidak ada paket aktif yang tersisa — beli paket di aplikasi JenderalCode"}
 }
 
+// errCloudWindowUsed jatah model Cloud akun Unsoed habis untuk jendela ini.
+func (a *App) errCloudWindowUsed(u *store.User, now time.Time) *apigate.APIError {
+	msg := "jatah irham-model-flash Anda (" + strconv.Itoa(a.cloudFreeDailyRequests(u.Email)) + " request per 5 jam) sudah habis"
+	if t := a.cloudNextReset(u.ID, now); !t.IsZero() {
+		msg += "; kembali pukul " + t.In(a.tzLocation()).Format("15:04")
+	}
+	msg += ". Tambahan 400 request per 5 jam (Rp25.000/bulan, khusus irham-model-flash) bisa dibeli di aplikasi JenderalCode"
+	// 402 no_active_pass seperti akun prabayar: aplikasi JenderalCode lalu
+	// menawarkan pembelian paket (429 akan dicoba ulang oleh klien).
+	return &apigate.APIError{Status: http.StatusPaymentRequired, Type: "insufficient_quota", Code: "no_active_pass", Message: msg}
+}
+
+// cloudNextReset saat paling awal jendela pass user terisi lagi (nol bila
+// tidak ada).
+func (a *App) cloudNextReset(userID int64, now time.Time) time.Time {
+	passes, err := a.st.ActivePasses(userID, now)
+	if err != nil {
+		return time.Time{}
+	}
+	var next time.Time
+	for _, p := range passes {
+		if t := p.WindowEndsAt(); !t.IsZero() && (next.IsZero() || t.Before(next)) {
+			next = t
+		}
+	}
+	return next
+}
+
 func errModelNotInPass(model string) *apigate.APIError {
 	return &apigate.APIError{Status: http.StatusForbidden, Code: "model_not_allowed",
 		Message: "model \"" + model + "\" tidak termasuk paket aktif Anda"}
 }
 
-// reservePass memesan satu request untuk user prabayar.
+// isUnsoedUser akun email Unsoed (login web). Billing-nya standard, tetapi
+// model Cloud (cloudFreeModels) dihitung lewat pass: pass gratis per 5 jam
+// plus paket yang dibeli di aplikasi JenderalCode.
+func isUnsoedUser(u *store.User) bool { return u != nil && emailDomainAllowed(u.Email) }
+
+// isCloudModel apakah nama model (atau padanan alias/public_id-nya) termasuk
+// model Cloud.
+func (a *App) isCloudModel(model string) bool {
+	for _, n := range meterModelNames(a.st, model) {
+		for _, m := range cloudFreeModels {
+			if strings.EqualFold(n, m) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// passMetered request user ini untuk model ini dihitung di pass, bukan di
+// kuota standar: semua request akun prabayar, dan model Cloud akun Unsoed.
+func (a *App) passMetered(u *store.User, model string) bool {
+	if u == nil {
+		return false
+	}
+	if u.Billing == store.BillingPrepaid {
+		return true
+	}
+	return isUnsoedUser(u) && a.isCloudModel(model)
+}
+
+// reservePass memesan satu request untuk pemanggil API (key/token desktop).
 func (a *App) reservePass(ac *apigate.AuthContext, model string) (*passMeter, *apigate.APIError) {
 	now := time.Now()
 	if apiErr := a.checkDevice(ac, now); apiErr != nil {
 		return nil, apiErr
 	}
-	a.ensureFreePass(ac.User, now)
-	id, err := a.st.ReservePassRequest(ac.User.ID, meterModelNames(a.st, model), now)
+	userID, keyID := ac.User.ID, ac.Key.ID
+	m, apiErr := a.reserveUserPass(ac.User, model, now)
+	if m != nil {
+		m.done = func() { a.devices.touch(userID, keyID, time.Now()) }
+	}
+	return m, apiErr
+}
+
+// reserveUserPass memesan satu request pada pass user (juga untuk chat web,
+// yang tidak lewat API key).
+func (a *App) reserveUserPass(u *store.User, model string, now time.Time) (*passMeter, *apigate.APIError) {
+	a.ensureFreePass(u, now)
+	id, err := a.st.ReservePassRequest(u.ID, meterModelNames(a.st, model), now)
 	switch {
 	case err == nil:
-		userID, keyID := ac.User.ID, ac.Key.ID
-		return &passMeter{st: a.st, passID: id, at: now, done: func() { a.devices.touch(userID, keyID, time.Now()) }}, nil
+		return &passMeter{st: a.st, passID: id, at: now}, nil
 	case err == store.ErrModelNotCovered:
 		return nil, errModelNotInPass(model)
 	case err == store.ErrNoActivePass:
+		if isUnsoedUser(u) && u.Billing != store.BillingPrepaid {
+			return nil, a.errCloudWindowUsed(u, now)
+		}
 		return nil, errNoActivePass()
 	default:
 		slog.Error("memesan request pass gagal", "err", err)

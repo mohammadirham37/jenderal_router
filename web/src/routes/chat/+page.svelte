@@ -9,6 +9,7 @@
 	import { t, toast } from '#lib/stores.svelte.js';
 	import Modal from '#lib/components/Modal.svelte';
 	import JenderalCodePromo from '#lib/components/JenderalCodePromo.svelte';
+	import CloudQuota from '#lib/components/CloudQuota.svelte';
 	import {
 		ACCEPT, MAX_ATTACHMENTS, MAX_IMAGES, kindOf, readAttachment, storedAttachments, fmtBytes, kindLabel,
 		type Attachment
@@ -67,6 +68,17 @@
 		return { list, tightest: list[0] ?? null, unlimited: list.length === 0, totalReq: quota.today?.requests ?? 0 };
 	});
 	const periodLabel = (p: string) => (p === 'month' ? 'bulanan' : 'harian');
+	// model Cloud (irham-model-flash) dihitung per 5 jam, bukan kuota harian
+	const cloudSel = $derived(!!quota?.cloud && (quota.cloud.models ?? []).includes(model));
+	const cloudTip = $derived.by(() => {
+		const c = quota?.cloud;
+		if (!c) return '';
+		const lines = [`${c.models?.[0]}: gratis ${c.free_requests} request setiap ${c.window_hours} jam (dihitung dari request pertama).`];
+		if (c.paid) lines.push(`Paket ${c.paid.name} aktif — dipakai lebih dulu.`);
+		else if (c.plan) lines.push(`Tambahan ${c.plan.requests} request per ${c.plan.window_hours} jam: Rp${(c.plan.price_idr || 0).toLocaleString('id-ID')}/${c.plan.duration_days} hari, beli di aplikasi JenderalCode.`);
+		lines.push('Jatah sama untuk Chat, API key, dan aplikasi JenderalCode.');
+		return lines.join('\n');
+	});
 
 	const SUGGESTIONS = [
 		{ title: 'Cari info terkini', text: 'Apa kabar terbaru soal harga beras di Indonesia? Sertakan sumbernya' },
@@ -590,7 +602,15 @@
 			<span class="badge info quota-chip req" title="Total request Anda hari ini (reset tengah malam WIB)">
 				<Activity size={11} /> {fmtNum(quotaInfo.totalReq)} req hari ini
 			</span>
-			{#if quotaInfo.unlimited}
+			{#if cloudSel}
+				<a
+					href="/dashboard#kuota"
+					class="badge {quota.cloud.requests_left === 0 ? 'err' : quota.cloud.requests_left <= 20 ? 'warn' : 'ok'} quota-chip"
+					title={cloudTip}
+				>
+					<Gauge size={11} /> sisa {fmtNum(quota.cloud.requests_left)} req / {quota.cloud.window_hours} jam
+				</a>
+			{:else if quotaInfo.unlimited}
 				<span class="badge ok quota-chip" title="Akun Anda tidak memiliki batas kuota"><Gauge size={11} /> kuota: unlimited</span>
 			{:else if quotaInfo.tightest}
 				<span
@@ -632,6 +652,9 @@
 								</button>
 							{/each}
 						</div>
+						{#if cloudSel}
+							<div class="jc-promo"><CloudQuota cloud={quota.cloud} variant="compact" /></div>
+						{/if}
 						<div class="jc-promo"><JenderalCodePromo variant="strip" dismissKey="jr_jc_chat" /></div>
 					</div>
 				{/if}

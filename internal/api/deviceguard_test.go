@@ -109,9 +109,9 @@ func TestDeviceGuardSkipsPaidAndUnsoed(t *testing.T) {
 	}
 }
 
-func TestUnsoedFreeTierIs400(t *testing.T) {
+func TestUnsoedFreeTierIs200(t *testing.T) {
 	app, st, _ := appTestEnv(t)
-	for email, want := range map[string]int{"a@unsoed.ac.id": 400, "b@mhs.unsoed.ac.id": 400, "c@gmail.com": 100} {
+	for email, want := range map[string]int{"a@unsoed.ac.id": 200, "b@mhs.unsoed.ac.id": 200, "c@gmail.com": 100} {
 		u, err := st.CreatePrepaidUser(email, "Uji")
 		if err != nil {
 			t.Fatal(err)

@@ -504,8 +504,9 @@ func (a *App) handleDesktopCreateOrder(w http.ResponseWriter, r *http.Request, a
 		desktopError(w, http.StatusBadRequest, "invalid_request", "plan_code wajib")
 		return
 	}
-	if ac.User.Billing != store.BillingPrepaid {
-		// pass hanya berlaku untuk akun prabayar — jangan menerima uang sia-sia
+	if ac.User.Billing != store.BillingPrepaid && !isUnsoedUser(ac.User) {
+		// pass hanya dipakai akun prabayar dan (untuk model Cloud) akun
+		// Unsoed — jangan menerima uang sia-sia
 		desktopError(w, http.StatusConflict, "plan_unavailable", "paket hanya tersedia untuk akun JenderalCode Cloud (prabayar)")
 		return
 	}

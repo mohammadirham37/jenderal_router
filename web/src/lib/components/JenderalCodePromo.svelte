@@ -53,7 +53,7 @@
 			</div>
 			<p class="tag">Agen AI yang menulis kode langsung di repo Anda — <em>dan bertanya dulu sebelum bertindak.</em></p>
 			<ul class="feats">
-				<li><Plug size={15} /><span><b>Masuk dengan Google</b> — JenderalCode Cloud langsung tersambung tanpa API key, dengan jatah request gratis setiap hari.</span></li>
+				<li><Plug size={15} /><span><b>Masuk dengan Google</b> — JenderalCode Cloud langsung tersambung tanpa API key, dengan jatah request gratis setiap 5 jam.</span></li>
 				<li><ShieldCheck size={15} /><span><b>Mode izin</b> Safe, Balanced, Full — Anda yang menentukan seberapa bebas agen bertindak.</span></li>
 				<li><History size={15} /><span><b>Checkpoint</b> sebelum file diubah, sehingga perubahan bisa dikembalikan.</span></li>
 			</ul>

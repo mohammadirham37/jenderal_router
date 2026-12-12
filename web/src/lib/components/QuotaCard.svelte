@@ -4,7 +4,7 @@
 	import { Gauge } from '@lucide/svelte';
 	import { fmtNum, fmtTs } from '#lib/api.js';
 
-	let { quotas = [] }: { quotas?: any[] } = $props();
+	let { quotas = [], title = 'Kuota saya', hint = '' }: { quotas?: any[]; title?: string; hint?: string } = $props();
 
 	const PERIOD: Record<string, string> = { day: 'Harian', month: 'Bulanan' };
 	const usd = (v: number) => '$' + (v || 0).toFixed(2);
@@ -22,7 +22,8 @@
 </script>
 
 <div class="card quota-card">
-	<h2><Gauge size={15} /> Kuota saya</h2>
+	<h2><Gauge size={15} /> {title}</h2>
+	{#if hint}<p class="muted small" style="margin:-4px 0 10px">{hint}</p>{/if}
 	{#if !sorted.length}
 		<p class="muted small" style="margin:0">Akun Anda tidak dibatasi kuota.</p>
 	{:else}

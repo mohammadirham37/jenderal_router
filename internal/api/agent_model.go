@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/jenderal/jenderalrouter/internal/router"
+	"github.com/jenderal/jenderalrouter/internal/apigate"
 	"github.com/jenderal/jenderalrouter/internal/store"
 	"github.com/jenderal/jenderalrouter/internal/translate"
 	"github.com/jenderal/jenderalrouter/internal/usage"
@@ -41,13 +42,29 @@ func (e *errQuota) Error() string { return e.reason }
 // kanal chat (resolve rute + fallback, pemangkasan konteks, pencatatan
 // pemakaian & kuota). Dipakai agen chat server-side; endpoint
 // /api/me/chat (format OpenAI) tetap punya jalurnya sendiri.
-func (a *App) chatOnce(ctx context.Context, u *store.User, req *translate.ChatRequest, h chatHooks) (*chatOnceResult, error) {
-	if qs := usage.QuotaCheck(a.st, u.ID, 0); !qs.OK {
-		return nil, &errQuota{qs.Reason}
+func (a *App) chatOnce(ctx context.Context, u *store.User, req *translate.ChatRequest, h chatHooks) (_ *chatOnceResult, retErr error) {
+	metered := a.passMetered(u, req.Model)
+	if !metered {
+		if qs := usage.QuotaCheck(a.st, u.ID, 0); !qs.OK {
+			return nil, &errQuota{qs.Reason}
+		}
 	}
 	steps, err := a.chatRes.Resolve(req.Model)
 	if err != nil {
 		return nil, err
+	}
+	// model Cloud akun Unsoed/prabayar: satu request dipesan di pass dan
+	// dikembalikan bila panggilan gagal
+	var meter *passMeter
+	var meterCost float64
+	if metered {
+		var apiErr *apigate.APIError
+		if meter, apiErr = a.reserveUserPass(u, req.Model, time.Now()); apiErr != nil {
+			return nil, &errQuota{apiErr.Message}
+		}
+		defer func() {
+			meter.settle(retErr == nil || errors.Is(retErr, context.Canceled), meterCost)
+		}()
 	}
 	out := &chatOnceResult{}
 	budget, window := a.chatContextBudget(steps)
@@ -61,6 +78,9 @@ func (a *App) chatOnce(ctx context.Context, u *store.User, req *translate.ChatRe
 		TS: start, UserID: u.ID, RequestedModel: req.Model,
 		Status: http.StatusOK, Stream: true, TokensIn: reqTokens,
 		QuotaTargets: []usage.QuotaTarget{{Scope: "user", ScopeID: u.ID}},
+	}
+	if metered {
+		rec.QuotaTargets = nil // dihitung di pass
 	}
 	exec := newStepExecutor(a, req, true)
 	runner := &router.Runner{Breakers: a.breakers, Sender: exec.send, MaxRetrySameProvider: 1}
@@ -152,6 +172,7 @@ func (a *App) chatOnce(ctx context.Context, u *store.User, req *translate.ChatRe
 	}
 	a.applyCost(&rec, res.ModelPublic)
 	a.rec.Record(rec)
+	meterCost = rec.CostUSD
 
 	idx := make([]int, 0, len(calls))
 	for i := range calls {
