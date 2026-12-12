@@ -537,6 +537,14 @@ func (a *App) handleDesktopCreateOrder(w http.ResponseWriter, r *http.Request, a
 		desktopError(w, http.StatusServiceUnavailable, "payment_unavailable", "gateway pembayaran sedang bermasalah; coba lagi nanti")
 		return
 	}
+	if pay.PaymentCode == "" && pay.PaymentURL != "" {
+		checkoutAttemptAllowed(o.ID, now)
+		if code, err := checkoutQRIS(ctx, pay.PaymentURL); err == nil {
+			pay.PaymentCode = code
+		} else {
+			slog.Warn("SumoPod: QRIS dari halaman checkout gagal dibaca", "order", o.ID, "err", err)
+		}
+	}
 	exp := pay.ExpiresAt
 	if exp.IsZero() || exp.Before(now) {
 		exp = now.Add(defaultPaymentTTL)
@@ -575,6 +583,16 @@ func (a *App) handleDesktopGetOrder(w http.ResponseWriter, r *http.Request, ac *
 		if !store.ParseBillingTime(o.ExpiresAt).After(now) {
 			if _, err := a.st.SetOrderStatusFromPending(o.ID, store.OrderExpired); err == nil {
 				o, _ = a.st.GetOrder(o.ID)
+			}
+		}
+		if o.Status == store.OrderPending && o.QRIS == "" && o.PaymentURL != "" && checkoutAttemptAllowed(o.ID, now) {
+			ctx, cancel := context.WithTimeout(r.Context(), 12*time.Second)
+			code, err := checkoutQRIS(ctx, o.PaymentURL)
+			cancel()
+			if err == nil && a.st.SetOrderQRIS(o.ID, code) == nil {
+				o, _ = a.st.GetOrder(o.ID)
+			} else if err != nil {
+				slog.Warn("SumoPod: QRIS dari halaman checkout gagal dibaca", "order", o.ID, "err", err)
 			}
 		}
 		// TODO(sumopod-status): spesifikasi mengizinkan router menanyakan

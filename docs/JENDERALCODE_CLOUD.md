@@ -110,5 +110,13 @@ menandai order lunas dan membuat pass dalam satu transaksi (idempoten, nominal
 harus sama persis). Order pending yang lewat batas waktu ditandai `expired`
 tiap menit; pembayaran yang tetap masuk setelahnya tetap dihormati.
 
+Payload QRIS: respons `POST /api/v1/payments` produksi tidak berisi QR
+(`payment_code` kosong; hanya `payment_link_url`). Router lalu mengambil
+halaman checkout (`https`, hanya domain `pymnt.app`/`sumopod.com`), men-decode
+SVG QR-nya (`internal/api/qrischeckout.go`, gozxing) dan hanya memakai hasil
+yang lolos cek QRIS (awalan `000201` + CRC tag 63). Bila gagal, detail order
+mencoba lagi paling cepat tiap menit; desktop tetap punya tombol halaman
+pembayaran. Respons tanpa QR dicatat di log sebagai bentuk field saja.
+
 Belum ada: pengecekan status ke SumoPod bila webhook tidak datang (endpoint
 status belum terdokumentasi — lihat TODO di `internal/api/desktop.go`).

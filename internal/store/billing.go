@@ -281,6 +281,13 @@ func (s *Store) SetOrderPayment(id, paymentID, qris, paymentURL string, expiresA
 	return err
 }
 
+// SetOrderQRIS mengisi payload QRIS order yang belum punya (diambil
+// belakangan dari halaman checkout).
+func (s *Store) SetOrderQRIS(id, qris string) error {
+	_, err := s.DB.Exec(`UPDATE orders SET qris = ? WHERE id = ? AND qris = ''`, qris, id)
+	return err
+}
+
 // GetOrder mengambil order berdasarkan id.
 func (s *Store) GetOrder(id string) (*Order, error) {
 	return scanOrder(s.DB.QueryRow(`SELECT `+orderCols+` FROM orders WHERE id = ?`, id).Scan)
