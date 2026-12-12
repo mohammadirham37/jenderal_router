@@ -142,10 +142,85 @@ func (c *sumopodClient) CreatePayment(ctx context.Context, orderID string, amoun
 		PaymentURL:  firstString(f, "payment_link_url", "payment_url", "checkout_url"),
 		ExpiresAt:   firstTime(f, "expired_at", "expires_at", "expiry_time", "expiration_time", "expired_time", "expiry"),
 	}
+	if p.PaymentCode == "" {
+		// Respons nyata tidak selalu menaruh QR di payment_code: cari
+		// payload QRIS (EMVCo, diawali "000201") di mana pun letaknya.
+		p.PaymentCode = findQRISPayload(top)
+	}
+	if p.PaymentCode == "" {
+		slog.Warn("SumoPod: respons pembayaran tanpa payload QRIS", "order", orderID, "shape", payloadShape(top, ""))
+	}
 	if p.PaymentCode == "" && p.PaymentURL == "" {
 		return nil, fmt.Errorf("%w: respons tanpa payment_code maupun payment_link_url", errPaymentGateway)
 	}
 	return p, nil
+}
+
+// findQRISPayload mencari string QRIS (payload EMVCo yang diawali "000201")
+// di seluruh JSON, termasuk objek dan array bertingkat.
+func findQRISPayload(v any) string {
+	switch x := v.(type) {
+	case string:
+		if s := strings.TrimSpace(x); strings.HasPrefix(s, "000201") && len(s) >= 40 {
+			return s
+		}
+	case map[string]any:
+		// urutan kunci map acak: kunci yang jelas soal QR diperiksa dulu
+		for _, k := range []string{"payment_code", "qr_string", "qris", "qr_code", "qris_string", "qr_content", "value"} {
+			if s := findQRISPayload(x[k]); s != "" {
+				return s
+			}
+		}
+		for _, e := range x {
+			if s := findQRISPayload(e); s != "" {
+				return s
+			}
+		}
+	case []any:
+		for _, e := range x {
+			if s := findQRISPayload(e); s != "" {
+				return s
+			}
+		}
+	}
+	return ""
+}
+
+// payloadShape meringkas struktur JSON untuk log (nama field dan tipe,
+// panjang string; tanpa nilai), mis. "data.id:str(36) data.amount:num".
+func payloadShape(v any, prefix string) string {
+	var parts []string
+	var walk func(v any, p string, depth int)
+	walk = func(v any, p string, depth int) {
+		if depth > 6 || len(parts) > 80 {
+			return
+		}
+		switch x := v.(type) {
+		case map[string]any:
+			for k, e := range x {
+				name := k
+				if p != "" {
+					name = p + "." + k
+				}
+				walk(e, name, depth+1)
+			}
+		case []any:
+			parts = append(parts, fmt.Sprintf("%s:arr(%d)", p, len(x)))
+			if len(x) > 0 {
+				walk(x[0], p+"[0]", depth+1)
+			}
+		case string:
+			parts = append(parts, fmt.Sprintf("%s:str(%d)", p, len(x)))
+		case float64:
+			parts = append(parts, p+":num")
+		case bool:
+			parts = append(parts, p+":bool")
+		case nil:
+			parts = append(parts, p+":null")
+		}
+	}
+	walk(v, prefix, 0)
+	return strings.Join(parts, " ")
 }
 
 // flattenPayload menggabungkan objek "data" (bila ada) di atas field level

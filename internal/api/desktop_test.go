@@ -618,6 +618,25 @@ func TestSumopodCreatePayment(t *testing.T) {
 	}
 }
 
+func TestSumopodCreatePaymentNestedQRIS(t *testing.T) {
+	qris := "00020101021226670016COM.NOBUBANK.WWW01189360050300000898240214" + "5802ID5909JENDERAL6007JAKARTA6304ABCD"
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintf(w, `{"data":{"id":"pay_7","payment_code":"","payment_link_url":"https://pay.example/7",
+			"payment_method":{"type":"QR_CODE","actions":[{"descriptor":"QR_STRING","value":%q}]}}}`, qris)
+	}))
+	defer srv.Close()
+	p, err := newSumopodClient(sumopodConfig{BaseURL: srv.URL, APIKey: "k"}).CreatePayment(t.Context(), "JC-2", 25000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if p.PaymentCode != qris || p.PaymentURL != "https://pay.example/7" {
+		t.Fatalf("payment = %+v", p)
+	}
+	if got := payloadShape(map[string]any{"a": map[string]any{"b": "xyz"}}, ""); got != "a.b:str(3)" {
+		t.Fatalf("shape = %q", got)
+	}
+}
+
 func TestDesktopCreateOrderFlow(t *testing.T) {
 	app, st, _ := appTestEnv(t)
 	u, tok := prepaidKey(t, st, "order@gmail.com")
