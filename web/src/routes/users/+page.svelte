@@ -287,7 +287,7 @@
 	// ================= kuota =================
 	// Bentuk form satu periode: angka sebagai string agar input kosong = 0 (tanpa batas).
 	type QForm = { token: string; req: string; cost: string };
-	const PERIODS: { p: 'day' | 'month'; label: string }[] = [{ p: 'day', label: 'Harian' }, { p: 'month', label: 'Bulanan' }];
+	const PERIODS: { p: '5h' | 'month'; label: string }[] = [{ p: '5h', label: 'Per 5 jam' }, { p: 'month', label: 'Bulanan' }];
 	const toForm = (l: any): QForm => ({ token: String(l?.token_limit || ''), req: String(l?.request_limit || ''), cost: String(l?.cost_limit_usd || '') });
 	const fromForm = (f: QForm) => ({ token_limit: Math.max(0, Math.floor(+f.token || 0)), request_limit: Math.max(0, Math.floor(+f.req || 0)), cost_limit_usd: Math.max(0, +f.cost || 0) });
 	const limitText = (l: any) => {
@@ -300,20 +300,22 @@
 
 	// kuota default: langsung berlaku untuk semua member & viewer (lama dan baru)
 	let showDefault = $state(false);
-	let dq = $state<Record<string, QForm>>({ day: toForm(null), month: toForm(null) });
+	let dq = $state<Record<string, QForm>>({ '5h': toForm(null), month: toForm(null) });
+	let dqUnsoed = $state('200');
 	let dqInfo = $state<any>(null);
 	let dqSaving = $state(false);
 	async function openDefault() {
 		try {
 			dqInfo = await api.get('/api/admin/quota-default');
-			dq = { day: toForm(dqInfo.default?.day), month: toForm(dqInfo.default?.month) };
+			dq = { '5h': toForm(dqInfo.default?.['5h']), month: toForm(dqInfo.default?.month) };
+			dqUnsoed = String(dqInfo.unsoed_5h_requests ?? 200);
 			showDefault = true;
 		} catch (e: any) { toast(e.message, 'err'); }
 	}
 	async function saveDefault() {
 		dqSaving = true;
 		try {
-			const r = await api.put('/api/admin/quota-default', { day: fromForm(dq.day), month: fromForm(dq.month) });
+			const r = await api.put('/api/admin/quota-default', { '5h': fromForm(dq['5h']), month: fromForm(dq.month), unsoed_5h_requests: Math.max(0, Math.floor(+dqUnsoed || 0)) });
 			showDefault = false;
 			toast(`Kuota default disimpan & diterapkan ke ${r.users_default} user ✓`, 'ok');
 			reload();
@@ -324,9 +326,9 @@
 	// kuota per user: tiap periode "ikuti default" atau "khusus"
 	let qFor = $state<any>(null);
 	let qDefault = $state<any>({});
-	let qMode = $state<Record<string, 'default' | 'custom'>>({ day: 'default', month: 'default' });
+	let qMode = $state<Record<string, 'default' | 'custom'>>({ '5h': 'default', month: 'default' });
 	let qModeOrig: Record<string, 'default' | 'custom'> = {};
-	let qf = $state<Record<string, QForm>>({ day: toForm(null), month: toForm(null) });
+	let qf = $state<Record<string, QForm>>({ '5h': toForm(null), month: toForm(null) });
 	async function openQuota(u: any) {
 		menuFor = null;
 		try {
@@ -702,8 +704,15 @@
 			</p>
 		{/if}
 		{#each PERIODS as { p, label } (p)}
-			<h3 class="qhead">{label} <span class="muted small">(reset tiap {p === 'day' ? 'tengah malam' : 'awal bulan'} WIB)</span></h3>
+			<h3 class="qhead">{label} <span class="muted small">({p === '5h' ? 'pemakaian kembali 0 setiap 5 jam' : 'reset tiap awal bulan WIB'})</span></h3>
 			{@render quotaFields(dq[p], 'dq-' + p)}
+			{#if p === '5h'}
+				<div class="field" style="margin-top:8px">
+					<label for="dq-unsoed">Request per 5 jam untuk akun Unsoed</label>
+					<input id="dq-unsoed" type="number" min="0" bind:value={dqUnsoed} />
+					<span class="muted small">Menggantikan batas request di atas untuk email @unsoed.ac.id / @mhs.unsoed.ac.id (bila batas request diisi).</span>
+				</div>
+			{/if}
 		{/each}
 		<div class="modal-actions">
 			<button class="btn ghost" onclick={() => (showDefault = false)}>{t('cancel')}</button>

@@ -124,10 +124,7 @@ func (a *App) handleAdminDashboard(w http.ResponseWriter, r *http.Request) {
 		if q.Pct >= 100 {
 			lvl, verb = "err", "habis"
 		}
-		per := "harian"
-		if q.Period == "month" {
-			per = "bulanan"
-		}
+		per := usage.PeriodLabel(q.Period)
 		alerts = append(alerts, dashboardAlert{Level: lvl, Kind: "quota", Link: "/users/" + fmtInt(q.UserID),
 			Text: "Kuota " + q.Metric + " " + per + " " + q.Email + " " + verb + " (" + strconv.Itoa(int(q.Pct)) + "%)"})
 	}

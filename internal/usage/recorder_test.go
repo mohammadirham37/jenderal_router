@@ -50,13 +50,13 @@ func TestRecorderPersistsEntries(t *testing.T) {
 		t.Errorf("latency=%d attempts=%d stream=%d", latency, attempts, stream)
 	}
 	// tanpa baris kuota → update dilewati tanpa error. Buat lalu cek:
-	if _, err := s.PutQuota("user", 1, "day", 1000, 10, 1); err != nil {
+	if _, err := s.PutQuota("user", 1, "5h", 1000, 10, 1); err != nil {
 		t.Fatal(err)
 	}
 	r2 := NewRecorder(s, 8)
 	r2.Record(Entry{TS: time.Now(), Status: 200, TokensIn: 10, TokensOut: 5, QuotaTargets: []QuotaTarget{{Scope: "user", ScopeID: 1}}})
 	r2.Close()
-	q, _ := s.GetQuota("user", 1, "day")
+	q, _ := s.GetQuota("user", 1, "5h")
 	if q.UsedTokens != 15 || q.UsedRequests != 1 {
 		t.Errorf("used = %+v", q)
 	}
@@ -98,7 +98,7 @@ func TestQuotaCheck(t *testing.T) {
 		t.Fatalf("tanpa kuota harus OK: %+v", status)
 	}
 	// kuota token habis
-	s.PutQuota("user", 1, "day", 100, 0, 0)
+	s.PutQuota("user", 1, "5h", 100, 0, 0)
 	s.RecordQuotaUsage("user", 1, 100, 0)
 	status := QuotaCheck(s, 1, 2)
 	if status.OK {
@@ -108,14 +108,14 @@ func TestQuotaCheck(t *testing.T) {
 		t.Error("retry after harus > 0")
 	}
 	// kuota biaya
-	s.PutQuota("user", 1, "day", 0, 0, 5)
+	s.PutQuota("user", 1, "5h", 0, 0, 5)
 	s.RecordQuotaUsage("user", 1, 0, 5.5)
 	status = QuotaCheck(s, 1, 2)
 	if status.OK || status.Reason == "" {
 		t.Fatalf("biaya harus ditolak: %+v", status)
 	}
 	// kuota key terpisah
-	s.PutQuota("key", 9, "day", 10, 0, 0)
+	s.PutQuota("key", 9, "5h", 10, 0, 0)
 	s.RecordQuotaUsage("key", 9, 10, 0)
 	status = QuotaCheck(s, 5, 9)
 	if status.OK {
@@ -142,6 +142,10 @@ func TestNextResetAt(t *testing.T) {
 	wantM := time.Date(2026, 11, 1, 0, 0, 0, 0, loc)
 	if !tM.Equal(wantM) {
 		t.Errorf("next month reset = %v, mau %v", tM, wantM)
+	}
+	// 5 jam: dihitung dari sekarang (dibulatkan ke menit)
+	if got := NextResetAt("5h", "Asia/Jakarta", now.Add(42*time.Second)); got != "2026-10-04T20:30:00Z" {
+		t.Errorf("next 5h reset = %s", got)
 	}
 	// tz tidak sah fallback UTC
 	if _, err := time.Parse(time.RFC3339, NextResetAt("day", "Zona/Tidak-Ada", now)); err != nil {

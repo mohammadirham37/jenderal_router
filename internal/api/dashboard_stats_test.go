@@ -37,7 +37,7 @@ func TestAdminDashboardAndMeActivity(t *testing.T) {
 	ins(8*24*time.Hour, 200, true, 5)
 	ins(9*24*time.Hour, 200, true, 5)
 	// kuota hampir habis
-	st.PutQuota("user", dev.ID, "day", 100, 0, 0)
+	st.PutQuota("user", dev.ID, "5h", 100, 0, 0)
 	st.RecordQuotaUsage("user", dev.ID, 95, 0)
 
 	cookie, _ := loginAs(app, t, "admin@test", "Sandi-Kuat-123")
@@ -120,7 +120,7 @@ func TestAdminDashboardAndMeActivity(t *testing.T) {
 func TestListUsersSummary(t *testing.T) {
 	app, st, _ := appTestEnv(t)
 	dev, _ := st.GetUserByEmail("dev@test")
-	st.PutQuota("user", dev.ID, "day", 100, 0, 0)
+	st.PutQuota("user", dev.ID, "5h", 100, 0, 0)
 	st.RecordQuotaUsage("user", dev.ID, 40, 0)
 	st.DB.Exec(`INSERT INTO request_logs (ts, user_id, requested_model, status) VALUES (?,?,?,?)`, "2026-11-01T10:00:00Z", dev.ID, "m", 200)
 	st.SetUserLogContent(dev.ID, true)
@@ -148,7 +148,7 @@ func TestListUsersSummary(t *testing.T) {
 		got[u.User.Email] = i
 	}
 	d := res.Users[got["dev@test"]]
-	if d.Summary.KeysActive != 1 || d.Summary.QuotaPct != 40 || d.Summary.QuotaLabel != "token harian" ||
+	if d.Summary.KeysActive != 1 || d.Summary.QuotaPct != 40 || d.Summary.QuotaLabel != "token per 5 jam" ||
 		d.Summary.QuotaSource != "custom" || d.Summary.LastActive == "" || !d.Summary.LogContent || !d.CanManage {
 		t.Errorf("dev summary = %+v can=%v", d.Summary, d.CanManage)
 	}

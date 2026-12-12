@@ -111,11 +111,11 @@ harus sama persis). Order pending yang lewat batas waktu ditandai `expired`
 tiap menit; pembayaran yang tetap masuk setelahnya tetap dihormati.
 
 Akun Unsoed (billing standard, login web): permintaan ke model Cloud
-(`irham-model-flash`) dihitung di pass, bukan di kuota harian — pass gratis
+(`irham-model-flash`) dihitung di pass, bukan di kuota akun — pass gratis
 `cloud_free_daily_requests_unsoed` (bawaan 200, migrasi 0011) per 5 jam plus
 paket yang dibeli di aplikasi JenderalCode (order diizinkan untuk akun Unsoed).
 Berlaku di semua jalur: `/v1` (API key/token desktop), `/api/me/chat` dan agen
-chat. Model lain tetap memakai kuota harian. Jatah habis → `402 no_active_pass`
+chat. Model lain tetap memakai kuota akun per 5 jam (default 100 request, Unsoed 200). Jatah habis → `402 no_active_pass`
 dengan pesan waktu reset dan cara membeli. `/api/me/usage` menyertakan `cloud`
 (jatah, pass, paket) yang ditampilkan di Dashboard (kartu "Kuota
 irham-model-flash" berisi cara membeli), Chat dan Kelola API.

@@ -4,9 +4,11 @@
 	import { Gauge } from '@lucide/svelte';
 	import { fmtNum, fmtTs } from '#lib/api.js';
 
-	let { quotas = [], title = 'Kuota saya', hint = '' }: { quotas?: any[]; title?: string; hint?: string } = $props();
+	let { quotas = [], title = 'Kuota saya', hint = '', explain = false }: { quotas?: any[]; title?: string; hint?: string; explain?: boolean } = $props();
+	const has5h = $derived(quotas.some((q: any) => q.period === '5h'));
+	const clock = (iso: string) => new Date(iso).toLocaleString('id-ID', { weekday: 'short', hour: '2-digit', minute: '2-digit' });
 
-	const PERIOD: Record<string, string> = { day: 'Harian', month: 'Bulanan' };
+	const PERIOD: Record<string, string> = { '5h': 'Per 5 jam', day: 'Harian', month: 'Bulanan' };
 	const usd = (v: number) => '$' + (v || 0).toFixed(2);
 	const pct = (used: number, limit: number) => (limit > 0 ? Math.min(100, (used / limit) * 100) : 0);
 	const metrics = (q: any) =>
@@ -17,7 +19,7 @@
 		].filter((m) => m.limit > 0);
 	const exhausted = (q: any) => metrics(q).some((m) => m.used >= m.limit);
 	const sorted = $derived(
-		[...quotas].sort((a, b) => (a.scope === b.scope ? (a.period === 'day' ? -1 : 1) : a.scope === 'user' ? -1 : 1))
+		[...quotas].sort((a, b) => (a.scope === b.scope ? (a.period === '5h' ? -1 : 1) : a.scope === 'user' ? -1 : 1))
 	);
 </script>
 
@@ -50,11 +52,22 @@
 					{/each}
 					<div class="muted small reset">
 						{#if exhausted(q)}<b class="err">Kuota habis</b> — {/if}
-						{#if q.reset_at}reset {fmtTs(q.reset_at)}{/if}
+						{#if q.reset_at}{q.period === '5h' ? `terisi penuh lagi ${clock(q.reset_at)} WIB` : `reset ${fmtTs(q.reset_at)}`}{/if}
 					</div>
 				</div>
 			{/each}
 		</div>
+		{#if explain && has5h}
+			<div class="explain small">
+				<b>Cara kerja kuota 5 jam</b>
+				<ul>
+					<li>Kuota dihitung per <b>jendela 5 jam</b>. Saat jendela berakhir (jam "terisi penuh lagi" di atas), pemakaian kembali ke 0 dan jatah penuh lagi.</li>
+					<li>Bila habis, permintaan ditolak sampai jam tersebut, jadi tidak perlu menunggu sampai besok.</li>
+					<li>Kuota bulanan (bila ada) tetap dihitung terpisah dan reset tiap awal bulan.</li>
+					<li>Chat dan semua API key Anda berbagi kuota akun yang sama; kuota per API key (bila ada) membatasi key itu saja.</li>
+				</ul>
+			</div>
+		{/if}
 	{/if}
 </div>
 
@@ -71,4 +84,7 @@
 	.fill.full { background: var(--err); }
 	.reset { margin-top: 8px; }
 	.err { color: var(--err); }
+	.explain { margin-top: 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--surface-2); }
+	.explain ul { margin: 6px 0 0; padding-left: 18px; }
+	.explain li { margin: 3px 0; }
 </style>

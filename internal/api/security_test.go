@@ -37,7 +37,7 @@ func TestAdminCannotManageHigherRoleKeysOrQuota(t *testing.T) {
 		{"GET", "/api/admin/users/" + sid + "/usage"},
 	}
 	for _, c := range cases {
-		w := dashReq(app, c.method, c.path, map[string]any{"period": "day", "token_limit": 0, "name": "x"}, cookie, csrf)
+		w := dashReq(app, c.method, c.path, map[string]any{"period": "5h", "token_limit": 0, "name": "x"}, cookie, csrf)
 		if w.Code != http.StatusForbidden {
 			t.Errorf("%s %s = %d, mau 403 (%s)", c.method, c.path, w.Code, w.Body.String())
 		}

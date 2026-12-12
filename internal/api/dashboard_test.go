@@ -232,7 +232,7 @@ func TestUserKeyQuotaManagement(t *testing.T) {
 
 	// put kuota user
 	w = dashReq(app, "PUT", "/api/admin/users/"+fmtInt(resp.User.ID)+"/quota", map[string]any{
-		"period": "day", "token_limit": 200000,
+		"period": "5h", "token_limit": 200000,
 	}, cookie, csrf)
 	if w.Code != 200 {
 		t.Fatalf("kuota: %d %s", w.Code, w.Body.String())

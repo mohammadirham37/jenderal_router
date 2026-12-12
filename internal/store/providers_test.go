@@ -267,7 +267,7 @@ func TestComboCRUD(t *testing.T) {
 
 func TestQuotaLifecycle(t *testing.T) {
 	s := newTestStore(t)
-	q, err := s.PutQuota("user", 1, "day", 100000, 500, 2.5)
+	q, err := s.PutQuota("user", 1, "5h", 100000, 500, 2.5)
 	if err != nil {
 		t.Fatalf("PutQuota: %v", err)
 	}
@@ -276,15 +276,15 @@ func TestQuotaLifecycle(t *testing.T) {
 	}
 	// upsert mengubah limit, mempertahankan used
 	s.RecordQuotaUsage("user", 1, 1000, 0.5)
-	q, _ = s.GetQuota("user", 1, "day")
+	q, _ = s.GetQuota("user", 1, "5h")
 	if q.UsedTokens != 1000 || q.UsedRequests != 1 {
 		t.Fatalf("used = %+v", q)
 	}
-	q, err = s.PutQuota("user", 1, "day", 200000, 1000, 5)
+	q, err = s.PutQuota("user", 1, "5h", 200000, 1000, 5)
 	if err != nil || q.TokenLimit != 200000 {
 		t.Fatalf("upsert quota: %v %+v", err, q)
 	}
-	q, _ = s.GetQuota("user", 1, "day")
+	q, _ = s.GetQuota("user", 1, "5h")
 	if q.UsedTokens != 1000 {
 		t.Errorf("used harus bertahan: %+v", q)
 	}
@@ -292,7 +292,7 @@ func TestQuotaLifecycle(t *testing.T) {
 	if err := s.ResetQuota(q.ID, time.Now().Add(24*time.Hour).UTC().Format(time.RFC3339)); err != nil {
 		t.Fatal(err)
 	}
-	q, _ = s.GetQuota("user", 1, "day")
+	q, _ = s.GetQuota("user", 1, "5h")
 	if q.UsedTokens != 0 || q.ResetAt == "" {
 		t.Errorf("reset gagal: %+v", q)
 	}
@@ -300,7 +300,7 @@ func TestQuotaLifecycle(t *testing.T) {
 
 func TestQuotasDueReset(t *testing.T) {
 	s := newTestStore(t)
-	q, _ := s.PutQuota("user", 7, "day", 100, 0, 0)
+	q, _ := s.PutQuota("user", 7, "5h", 100, 0, 0)
 	past := time.Now().Add(-time.Hour).UTC().Format(time.RFC3339)
 	s.DB.Exec(`UPDATE quotas SET reset_at=? WHERE id=?`, past, q.ID)
 	due, err := s.QuotasDueReset(time.Now().UTC().Format(time.RFC3339))

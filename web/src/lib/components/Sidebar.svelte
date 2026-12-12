@@ -74,7 +74,7 @@
 				] as [number, number, string][]) {
 					if (lim > 0) {
 						const pct = Math.min(100, (used / lim) * 100);
-						if (!best || pct > best.pct) best = { pct, label: `Kuota ${name} ${q.period === 'month' ? 'bulanan' : 'harian'}` };
+						if (!best || pct > best.pct) best = { pct, label: `Kuota ${name} ${q.period === 'month' ? 'bulanan' : q.period === '5h' ? 'per 5 jam' : 'harian'}` };
 					}
 				}
 			}

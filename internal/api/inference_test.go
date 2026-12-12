@@ -379,7 +379,7 @@ func TestQuotaEnforcementE2E(t *testing.T) {
 	p := seedMockProvider(t, st, "Q", "qq", mock.URL)
 	_ = p
 	user, _ := st.GetUserByEmail("dev@test")
-	st.PutQuota("user", user.ID, "day", 100, 0, 0)
+	st.PutQuota("user", user.ID, "5h", 100, 0, 0)
 	st.RecordQuotaUsage("user", user.ID, 100, 0)
 
 	w := doJSON(t, app.Handler(), "POST", "/v1/chat/completions", key, inferBody("qq/mock-model", false))
@@ -477,7 +477,7 @@ func TestUsageMeE2E(t *testing.T) {
 	defer mock.Close()
 	seedMockProvider(t, st, "Mock", "mk", mock.URL)
 	user, _ := st.GetUserByEmail("dev@test")
-	st.PutQuota("user", user.ID, "day", 100000, 0, 5)
+	st.PutQuota("user", user.ID, "5h", 100000, 0, 5)
 
 	w := doJSON(t, app.Handler(), "GET", "/v1/usage/me", key, nil)
 	if w.Code != 200 {

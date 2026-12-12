@@ -91,6 +91,14 @@
 						<b>Gratis {fmtNum(cloud.free_requests)} request setiap {cloud.window_hours} jam</b> untuk <span class="mono">{model}</span>.
 						Hitungan {cloud.window_hours} jam dimulai dari request pertama Anda; setelah {cloud.window_hours} jam jatah kembali penuh.
 					</li>
+					{#if plan}
+						<li>
+							Beli paket <b>{plan.name}</b> ({rupiah(plan.price_idr)}/{plan.duration_days} hari) untuk tambahan
+							<b>{fmtNum(plan.requests)} request setiap {plan.window_hours} jam</b>. Jatah gratis dan paket dijumlahkan:
+							total <b>{fmtNum(cloud.free_requests + plan.requests)} request per {cloud.window_hours} jam</b>
+							({fmtNum(cloud.free_requests)} gratis + {fmtNum(plan.requests)} paket).
+						</li>
+					{/if}
 					<li>
 						Satu jatah untuk semua jalur: <b>Chat</b> di sini, <b>API key</b> (Kelola API), dan <b>aplikasi JenderalCode</b> memakai jatah yang sama.
 					</li>
@@ -99,7 +107,7 @@
 					{/if}
 					<li>Request yang gagal karena server tidak dihitung.</li>
 					{#if cloud.other_models_use_quota}
-						<li>Model lain (selain <span class="mono">{model}</span>) memakai <b>kuota harian</b> di kartu "Kuota model lain" (reset tengah malam WIB).</li>
+						<li>Model lain (selain <span class="mono">{model}</span>) memakai <b>kuota per 5 jam</b> di kartu "Kuota model lain".</li>
 					{/if}
 				</ul>
 			</div>

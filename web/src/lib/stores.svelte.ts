@@ -68,7 +68,7 @@ const dict: Record<string, Record<string, string>> = {
 		api_key: 'API key', delete: 'Hapus', save: 'Simpan', cancel: 'Batal', enabled: 'Aktif',
 		alias: 'Alias', price_in: 'Harga in/1M', price_out: 'Harga out/1M', context: 'Context',
 		combo_name: 'Nama combo', create: 'Buat', role: 'Peran', status: 'Status', quota: 'Kuota',
-		keys: 'API Keys', create_user: 'Buat User', period: 'Periode', day: 'Harian', month: 'Bulanan',
+		keys: 'API Keys', create_user: 'Buat User', period: 'Periode', day: 'Harian', '5h': 'Per 5 jam', month: 'Bulanan',
 		export_csv: 'Ekspor CSV', backup_now: 'Backup sekarang', audit_log: 'Audit log',
 		alive: 'hidup', down: 'mati', start: 'Nyalakan', stop: 'Matikan', new_chat: 'Chat baru',
 		send: 'Kirim', quota_left: 'Sisa kuota', answered_by: 'Dijawab oleh', loading: 'Memuat…',

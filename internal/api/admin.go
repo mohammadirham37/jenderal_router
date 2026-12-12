@@ -700,10 +700,7 @@ func (a *App) userSummaries() map[int64]*userSummary {
 				continue
 			}
 			s := get(id)
-			per := "harian"
-			if period == "month" {
-				per = "bulanan"
-			}
+			per := usage.PeriodLabel(period)
 			if s.QuotaSource == "" || source == "custom" {
 				s.QuotaSource = source
 			}
@@ -1141,8 +1138,8 @@ func (a *App) putQuota(w http.ResponseWriter, r *http.Request, scope string) {
 		writeJSON(w, 400, map[string]string{"error": "body tidak sah"})
 		return
 	}
-	if req.Period != "day" && req.Period != "month" {
-		writeJSON(w, 400, map[string]string{"error": "period harus day atau month"})
+	if req.Period != store.Period5h && req.Period != "month" {
+		writeJSON(w, 400, map[string]string{"error": "period harus 5h atau month"})
 		return
 	}
 	q, err := a.st.PutQuota(scope, id, req.Period, req.TokenLimit, req.RequestLimit, req.CostLimitUSD)

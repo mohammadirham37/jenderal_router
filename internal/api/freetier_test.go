@@ -140,8 +140,22 @@ func TestUnsoedCloudModelUsesPass(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := st.SetDefaultQuota(store.DefaultQuota{"day": {RequestLimit: 2}}); err != nil {
+	other, err := st.CreateUser("lain@example.com", "Sandi-Kuat-123", store.RoleMember)
+	if err != nil {
 		t.Fatal(err)
+	}
+	if _, err := st.SetDefaultQuota(store.DefaultQuota{"5h": {RequestLimit: 5}}); err != nil {
+		t.Fatal(err)
+	}
+	// akun Unsoed memakai batas 5 jam sendiri pada kuota default
+	if err := st.SetUnsoed5hRequests(2); err != nil {
+		t.Fatal(err)
+	}
+	if q, _ := st.GetQuota("user", u.ID, "5h"); q == nil || q.RequestLimit != 2 {
+		t.Fatalf("kuota 5 jam Unsoed = %+v", q)
+	}
+	if q, _ := st.GetQuota("user", other.ID, "5h"); q == nil || q.RequestLimit != 5 {
+		t.Fatalf("kuota 5 jam akun lain = %+v", q)
 	}
 	_ = st.SetSetting(settingCloudFreeDailyUnsoed, "3")
 	plain, hash, _ := crypto.NewAPIKey()

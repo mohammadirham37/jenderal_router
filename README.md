@@ -13,7 +13,7 @@ Terinspirasi [9Router](https://github.com/decolua/9router), dirancang **multi-us
 | 🔄 Combo + fallback | Rantai model berurutan; fallback saat 429/5xx/timeout/kuota habis, retry credential lain; circuit breaker per provider |
 | 🗝️ Multi-key per provider | Round-robin / priority / least-used, cooldown eksponensial saat 429 (60 s → maks 15 menit), key invalid saat 401 berulang |
 | 👥 Multi-user & RBAC | `super_admin`, `admin`, `member`, `viewer`; API key `jr-…` (hash SHA-256, tampil sekali) |
-| 📊 Kuota & rate limit | Token/request/biaya per hari & bulan (zona waktu bisa diatur, default Asia/Jakarta), RPM/TPM per key, IP allowlist |
+| 📊 Kuota & rate limit | Token/request/biaya per jendela 5 jam & per bulan (zona waktu bisa diatur, default Asia/Jakarta), RPM/TPM per key, IP allowlist |
 | 📈 Log & analitik | Log request asinkron (tanpa isi prompt secara default), estimasi biaya, grafik, ekspor CSV, `/metrics` Prometheus |
 | 🖥️ Dashboard + Chat | Admin dashboard lengkap + chat playground dengan streaming, riwayat, markdown, dark/light, ID/EN; agen chat dengan tool web_search/web_fetch/create_document dan lampiran (gambar, PDF, Word, Excel, PowerPoint, teks/kode) |
 | ☁️ JenderalCode Cloud | Login Google dari JenderalCode Desktop (loopback + PKCE), akun prabayar, paket berbayar QRIS via SumoPod, pass pemakaian per request — lihat [docs/JENDERALCODE_CLOUD.md](docs/JENDERALCODE_CLOUD.md) |
@@ -291,7 +291,7 @@ Tanpa GPU, jadikan model lokal **langkah terakhir combo**.
 | `JR_PUBLIC_URL` | — | `https://…` → cookie Secure otomatis |
 | `JR_LLAMASTASH_URL` | `http://127.0.0.1:11435/v1` | Proxy LlamaStash |
 | `JR_LOG_PROMPTS` | `false` | Paksa pencatatan isi semua request API menyala (sama dengan saklar global di Pengaturan). Isi disimpan 7 hari lalu dikosongkan otomatis; bisa juga dinyalakan per user/API key dari detail user |
-| `JR_TZ` | `Asia/Jakarta` | Zona reset kuota harian/bulanan |
+| `JR_TZ` | `Asia/Jakarta` | Zona reset kuota bulanan |
 | `JR_BACKUP_ENABLED` / `JR_BACKUP_HOUR` | `true` / `3` | Backup harian otomatis (retensi 7) |
 | `JR_SESSION_TTL` | `24h` | Masa berlaku sesi dashboard |
 | `JR_TRUSTED_PROXIES` | — (loopback selalu dipercaya) | CIDR/IP proxy tambahan (pisah koma) yang header `X-Forwarded-For`-nya dipercaya |

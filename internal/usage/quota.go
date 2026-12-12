@@ -16,7 +16,7 @@ type QuotaStatus struct {
 }
 
 // QuotaCheck memeriksa semua kuota milik user dan key (scope user & key,
-// periode day & month). Kuota tanpa baris = tanpa batas.
+// periode 5h & month). Kuota tanpa baris = tanpa batas.
 func QuotaCheck(st *store.Store, userID, keyID int64) QuotaStatus {
 	now := time.Now()
 	for _, q := range collectQuotas(st, userID, keyID) {
@@ -28,15 +28,15 @@ func QuotaCheck(st *store.Store, userID, keyID int64) QuotaStatus {
 		}
 		if q.TokenLimit > 0 && q.UsedTokens >= q.TokenLimit {
 			return QuotaStatus{OK: false, RetryAfter: secondsUntilReset(q, now),
-				Reason: "kuota token " + q.Period + " habis (" + humanInt(q.UsedTokens) + "/" + humanInt(q.TokenLimit) + ")"}
+				Reason: "kuota token " + PeriodLabel(q.Period) + " habis (" + humanInt(q.UsedTokens) + "/" + humanInt(q.TokenLimit) + ")"}
 		}
 		if q.RequestLimit > 0 && q.UsedRequests >= q.RequestLimit {
 			return QuotaStatus{OK: false, RetryAfter: secondsUntilReset(q, now),
-				Reason: "kuota request " + q.Period + " habis (" + humanInt(q.UsedRequests) + "/" + humanInt(q.RequestLimit) + ")"}
+				Reason: "kuota request " + PeriodLabel(q.Period) + " habis (" + humanInt(q.UsedRequests) + "/" + humanInt(q.RequestLimit) + ")"}
 		}
 		if q.CostLimitUSD > 0 && q.UsedCost >= q.CostLimitUSD {
 			return QuotaStatus{OK: false, RetryAfter: secondsUntilReset(q, now),
-				Reason: "batas biaya " + q.Period + " terlampaui ($" + humanFloat(q.UsedCost) + "/$" + humanFloat(q.CostLimitUSD) + ")"}
+				Reason: "batas biaya " + PeriodLabel(q.Period) + " terlampaui ($" + humanFloat(q.UsedCost) + "/$" + humanFloat(q.CostLimitUSD) + ")"}
 		}
 	}
 	return QuotaStatus{OK: true}
@@ -67,6 +67,18 @@ func secondsUntilReset(q *store.Quota, now time.Time) int {
 	return 60
 }
 
+// PeriodLabel nama periode kuota untuk pesan dan tampilan.
+func PeriodLabel(period string) string {
+	switch period {
+	case store.Period5h:
+		return "per 5 jam"
+	case "month":
+		return "bulanan"
+	default:
+		return "harian"
+	}
+}
+
 // NextResetAt menghitung waktu reset berikutnya sesuai periode dan zona
 // waktu (FR-4.5; default Asia/Jakarta).
 func NextResetAt(period, tz string, now time.Time) string {
@@ -75,6 +87,10 @@ func NextResetAt(period, tz string, now time.Time) string {
 		loc = time.UTC
 	}
 	local := now.In(loc)
+	if period == store.Period5h {
+		// jendela 5 jam berikutnya dihitung dari sekarang (reset sebelumnya)
+		return now.UTC().Truncate(time.Minute).Add(5 * time.Hour).Format(time.RFC3339)
+	}
 	var next time.Time
 	if period == "day" {
 		next = time.Date(local.Year(), local.Month(), local.Day(), 0, 0, 0, 0, loc).AddDate(0, 0, 1)

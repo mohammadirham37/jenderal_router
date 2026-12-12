@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"strconv"
 )
 
 // Model adalah model terdaftar milik provider (F-02).
@@ -397,7 +398,7 @@ type Quota struct {
 	ID           int64   `json:"id"`
 	Scope        string  `json:"scope"` // user|key
 	ScopeID      int64   `json:"scope_id"`
-	Period       string  `json:"period"` // day|month
+	Period       string  `json:"period"` // 5h|month (day: lama, dimigrasi ke 5h)
 	TokenLimit   int64   `json:"token_limit"`
 	RequestLimit int64   `json:"request_limit"`
 	CostLimitUSD float64 `json:"cost_limit_usd"`
@@ -510,13 +511,54 @@ func (l QuotaLimits) Empty() bool {
 	return l.TokenLimit <= 0 && l.RequestLimit <= 0 && l.CostLimitUSD <= 0
 }
 
-// DefaultQuota kuota default per periode (day|month).
+// DefaultQuota kuota default per periode (5h|month).
 type DefaultQuota map[string]QuotaLimits
 
 const defaultQuotaKey = "default_quota"
 
+// Period5h kuota per jendela 5 jam (menggantikan kuota harian): pemakaian
+// kembali 0 setiap 5 jam, dihitung dari reset sebelumnya.
+const Period5h = "5h"
+
 // QuotaPeriods periode kuota yang dikenal.
-var QuotaPeriods = []string{"day", "month"}
+var QuotaPeriods = []string{Period5h, "month"}
+
+// Akun Unsoed mendapat batas request 5 jam sendiri pada kuota default
+// (bawaan 200; akun lain memakai angka default, bawaan 100).
+const (
+	unsoedQuotaKey          = "default_quota_5h_requests_unsoed"
+	DefaultUnsoed5hRequests = 200
+	unsoedEmailSQL          = `(lower(email) LIKE '%@unsoed.ac.id' OR lower(email) LIKE '%@mhs.unsoed.ac.id')`
+)
+
+// Unsoed5hRequests batas request 5 jam kuota default untuk akun Unsoed.
+func (s *Store) Unsoed5hRequests() int64 {
+	if v, _ := s.GetSetting(unsoedQuotaKey); v != "" {
+		if n, err := strconv.ParseInt(v, 10, 64); err == nil && n >= 0 {
+			return n
+		}
+	}
+	return DefaultUnsoed5hRequests
+}
+
+// SetUnsoed5hRequests menyimpan batas Unsoed lalu menerapkannya ulang.
+func (s *Store) SetUnsoed5hRequests(n int64) error {
+	if err := s.SetSetting(unsoedQuotaKey, strconv.FormatInt(n, 10)); err != nil {
+		return err
+	}
+	_, err := s.SetDefaultQuota(s.GetDefaultQuota())
+	return err
+}
+
+// requestLimitSQL ekspresi batas request kuota default untuk baris users
+// (kolom email): akun Unsoed memakai batasnya sendiri pada periode 5 jam
+// bila default membatasi request.
+func requestLimitSQL(period string, l QuotaLimits, unsoed int64) (string, []any) {
+	if period != Period5h || l.RequestLimit <= 0 {
+		return "?", []any{l.RequestLimit}
+	}
+	return "CASE WHEN " + unsoedEmailSQL + " THEN ? ELSE ? END", []any{unsoed, l.RequestLimit}
+}
 
 // rolesWithDefaultQuota role yang dikenai kuota default (admin tidak,
 // agar pengelola tidak terkunci).
@@ -546,6 +588,7 @@ func (s *Store) SetDefaultQuota(d DefaultQuota) (int64, error) {
 	if err := s.SetSetting(defaultQuotaKey, string(b)); err != nil {
 		return 0, err
 	}
+	unsoed := s.Unsoed5hRequests()
 	tx, err := s.DB.Begin()
 	if err != nil {
 		return 0, err
@@ -559,12 +602,14 @@ func (s *Store) SetDefaultQuota(d DefaultQuota) (int64, error) {
 			}
 			continue
 		}
+		reqExpr, reqArgs := requestLimitSQL(p, l, unsoed)
+		args := append(append([]any{p, l.TokenLimit}, reqArgs...), l.CostLimitUSD)
 		if _, err := tx.Exec(`INSERT INTO quotas (scope, scope_id, period, token_limit, request_limit, cost_limit_usd, source)
-			SELECT 'user', id, ?, ?, ?, ?, 'default' FROM users WHERE role IN `+rolesWithDefaultQuota+`
+			SELECT 'user', id, ?, ?, `+reqExpr+`, ?, 'default' FROM users WHERE role IN `+rolesWithDefaultQuota+`
 			ON CONFLICT(scope, scope_id, period) DO UPDATE SET
 			token_limit = excluded.token_limit, request_limit = excluded.request_limit,
 			cost_limit_usd = excluded.cost_limit_usd
-			WHERE quotas.source = 'default'`, p, l.TokenLimit, l.RequestLimit, l.CostLimitUSD); err != nil {
+			WHERE quotas.source = 'default'`, args...); err != nil {
 			return 0, err
 		}
 	}
@@ -587,10 +632,13 @@ func (s *Store) SyncDefaultQuotaForUser(userID int64, role string) error {
 		_, err := s.DB.Exec(`DELETE FROM quotas WHERE scope = 'user' AND scope_id = ? AND source = 'default'`, userID)
 		return err
 	}
+	unsoed := s.Unsoed5hRequests()
 	for p, l := range s.GetDefaultQuota() {
+		reqExpr, reqArgs := requestLimitSQL(p, l, unsoed)
+		args := append(append([]any{p, l.TokenLimit}, reqArgs...), l.CostLimitUSD, userID)
 		if _, err := s.DB.Exec(`INSERT INTO quotas (scope, scope_id, period, token_limit, request_limit, cost_limit_usd, source)
-			VALUES ('user', ?, ?, ?, ?, ?, 'default') ON CONFLICT(scope, scope_id, period) DO NOTHING`,
-			userID, p, l.TokenLimit, l.RequestLimit, l.CostLimitUSD); err != nil {
+			SELECT 'user', id, ?, ?, `+reqExpr+`, ?, 'default' FROM users WHERE id = ?
+			ON CONFLICT(scope, scope_id, period) DO NOTHING`, args...); err != nil {
 			return err
 		}
 	}

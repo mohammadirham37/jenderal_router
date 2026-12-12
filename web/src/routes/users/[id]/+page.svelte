@@ -220,17 +220,17 @@
 			<div class="muted small cnote">
 				Jatah dihitung per jendela bergulir {c.window_hours} jam: jendela dimulai pada request pertama, dan saat berakhir
 				pemakaian kembali ke 0. Jatah gratis dan paket dijumlahkan.
-				{#if c.prepaid}Akun prabayar memakai pass untuk semua model, jadi kuota harian di bawah tidak dipakai.{:else}Model lain tetap memakai kuota harian di bawah.{/if}
+				{#if c.prepaid}Akun prabayar memakai pass untuk semua model, jadi kuota akun di bawah tidak dipakai.{:else}Model lain tetap memakai kuota akun di bawah.{/if}
 			</div>
 		</div>
 	{/if}
 
 	<div class="card" style="margin-top:14px">
-		<h2><Gauge size={16} /> {t('quota')}{#if res.cloud}{res.cloud.prepaid ? ' harian (tidak dipakai, akun prabayar)' : ' harian (model lain)'}{/if}</h2>
+		<h2><Gauge size={16} /> {t('quota')}{#if res.cloud}{res.cloud.prepaid ? ' akun (tidak dipakai, akun prabayar)' : ' akun (model lain)'}{/if}</h2>
 		{#each res.quotas as q (q.id)}
 			<div class="quota">
 				<div class="kv small">
-					<strong>{q.period === 'day' ? 'Harian' : 'Bulanan'}</strong>
+					<strong>{q.period === '5h' ? 'Per 5 jam' : q.period === 'day' ? 'Harian' : 'Bulanan'}</strong>
 					<span class="grow"></span>
 					{#if q.reset_at}<span class="muted">reset {fmtTs(q.reset_at)}</span>{/if}
 				</div>
