@@ -19,6 +19,7 @@ import (
 
 	"github.com/jenderal/jenderalrouter/internal/crypto"
 	"github.com/jenderal/jenderalrouter/internal/store"
+	"github.com/jenderal/jenderalrouter/internal/websearch"
 )
 
 // ---- utilitas ----
@@ -889,5 +890,33 @@ func TestDesktopOrderReusedThenBlockedWhilePlanActive(t *testing.T) {
 	w = doJSON(t, h, "POST", "/api/desktop/orders", tok, body)
 	if w.Code != 409 || errCode(t, w) != "plan_active" || calls.Load() != 1 {
 		t.Fatalf("paket aktif: %d %s", w.Code, w.Body.String())
+	}
+}
+
+func TestDesktopSearch(t *testing.T) {
+	app, st, key := appTestEnv(t)
+	fs := &fakeSearcher{}
+	app.search = fs
+	_, tok := prepaidKey(t, st, "cari@gmail.com")
+	if w := doJSON(t, app.Handler(), "POST", "/api/desktop/search", key, []byte(`{"query":"x"}`)); w.Code != 401 {
+		t.Fatalf("key standard: %d", w.Code)
+	}
+	w := doJSON(t, app.Handler(), "POST", "/api/desktop/search", tok, []byte(`{"query":"  rilis   go  ","count":3}`))
+	if w.Code != 200 || fs.got != "rilis go" || !strings.Contains(w.Body.String(), `"url":"https://go.dev/doc/go1.30"`) {
+		t.Fatalf("search = %d %s (got %q)", w.Code, w.Body.String(), fs.got)
+	}
+	if w := doJSON(t, app.Handler(), "POST", "/api/desktop/search", tok, []byte(`{"query":" "}`)); w.Code != 400 {
+		t.Fatalf("query kosong: %d", w.Code)
+	}
+	fs.err = websearch.ErrRateLimited
+	if w := doJSON(t, app.Handler(), "POST", "/api/desktop/search", tok, []byte(`{"query":"a"}`)); w.Code != 503 || errCode(t, w) != "search_busy" {
+		t.Fatalf("sibuk: %d %s", w.Code, w.Body.String())
+	}
+	fs.err = nil
+	for i := 0; i < desktopSearchLimit; i++ {
+		doJSON(t, app.Handler(), "POST", "/api/desktop/search", tok, []byte(`{"query":"a"}`))
+	}
+	if w := doJSON(t, app.Handler(), "POST", "/api/desktop/search", tok, []byte(`{"query":"a"}`)); w.Code != 429 || errCode(t, w) != "rate_limited" {
+		t.Fatalf("batas: %d", w.Code)
 	}
 }

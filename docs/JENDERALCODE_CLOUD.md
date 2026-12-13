@@ -15,6 +15,13 @@ model lewat API `/v1` biasa dengan token perangkat.
 - **Token perangkat**: API key `jr-…` dengan `kind = desktop`, bernama
   `JenderalCode Desktop · <nama perangkat>`. Dipakai untuk `/v1/*` dan
   `/api/desktop/*`; logout mencabutnya.
+- **Pencarian web desktop**: `POST /api/desktop/search` `{query, count}` →
+  `{query, backend, results:[{title,url,snippet}]}` untuk tool `web_search`
+  aplikasi (backend sama dengan tool pencarian chat web: SearXNG/Brave/Tavily
+  bila dikonfigurasi, selain itu halaman Brave). Tidak memotong jatah request;
+  dibatasi 120 pencarian per user per jam (`429 rate_limited`); `503
+  search_busy` bila backend kena rate limit. Agar andal, isi
+  `JR_BRAVE_API_KEY` (atau `JR_SEARXNG_URL`).
 - **Jendela 5 jam**: pass dengan `window_hours > 0` (kolom di `plans`,
   `orders`, `passes`; migrasi `0010_cloud_windows.sql`) memberi jatah
   `requests` **per jendela**, bukan total. Jendela bergulir: dimulai oleh

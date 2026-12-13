@@ -140,6 +140,7 @@ func (a *App) routesDashboard() {
 	a.mux.HandleFunc("POST /api/desktop/orders", a.desktopAuth(a.handleDesktopCreateOrder))
 	a.mux.HandleFunc("GET /api/desktop/orders/{id}", a.desktopAuth(a.handleDesktopGetOrder))
 	a.mux.HandleFunc("POST /api/desktop/logout", a.desktopAuth(a.handleDesktopLogout))
+	a.mux.HandleFunc("POST /api/desktop/search", a.desktopAuth(a.handleDesktopSearch))
 	// webhook SumoPod (diverifikasi tanda tangan Svix, sumopod.go)
 	a.mux.HandleFunc("POST /api/billing/sumopod/webhook", a.handleSumopodWebhook)
 }
