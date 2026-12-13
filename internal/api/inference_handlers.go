@@ -54,6 +54,7 @@ func (a *App) infer(w http.ResponseWriter, r *http.Request, inbound translate.Fo
 		a.writeGateError(w, inbound, &apigate.APIError{Status: 400, Code: "invalid_request", Message: "field model wajib"})
 		return
 	}
+	internal.Model = canonicalModel(internal.Model)
 	// model/combo harus diizinkan key (FR-4.3) → 403 model_not_allowed
 	// (nama request dicocokkan juga dengan alias ↔ public_id-nya)
 	if !modelAllowedForRequest(ac, a.st, internal.Model) {

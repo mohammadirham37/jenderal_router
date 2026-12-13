@@ -58,7 +58,7 @@ func TestFreeWindowPass(t *testing.T) {
 		t.Fatalf("pass gratis = %d, mau 1", len(fp))
 	}
 	p := fp[0]
-	if p.RequestsTotal != 100 || p.CostCapUSD != 0 || p.WindowHours != 5 || len(p.Models) != 1 || p.Models[0] != "irham-model-flash" {
+	if p.RequestsTotal != 100 || p.CostCapUSD != 0 || p.WindowHours != 5 || len(p.Models) != 1 || p.Models[0] != "jenderal-model-flash" {
 		t.Fatalf("pass gratis = %+v", p)
 	}
 	if store.ParseBillingTime(p.ExpiresAt).Before(now.AddDate(10, 0, 0)) {
@@ -133,7 +133,7 @@ func TestUnsoedCloudModelUsesPass(t *testing.T) {
 	}))
 	defer mock.Close()
 	p := seedMockProvider(t, st, "Mock", "mk", mock.URL)
-	if _, err := st.CreateModel(p.ID, "flash-model", "irham-model-flash", "Flash", 0, 0, 100000, store.ModelCap{}, true); err != nil {
+	if _, err := st.CreateModel(p.ID, "flash-model", "jenderal-model-flash", "Flash", 0, 0, 100000, store.ModelCap{}, true); err != nil {
 		t.Fatal(err)
 	}
 	u, err := st.CreateUser("mhs@mhs.unsoed.ac.id", "Sandi-Kuat-123", store.RoleMember)
@@ -165,11 +165,11 @@ func TestUnsoedCloudModelUsesPass(t *testing.T) {
 
 	// 3 request model Cloud (lewat alias) memakai pass gratis, bukan kuota harian
 	for i := 0; i < 3; i++ {
-		if w := doJSON(t, h, "POST", "/v1/chat/completions", plain, inferBody("irham-model-flash", false)); w.Code != 200 {
+		if w := doJSON(t, h, "POST", "/v1/chat/completions", plain, inferBody("jenderal-model-flash", false)); w.Code != 200 {
 			t.Fatalf("flash #%d: %d %s", i+1, w.Code, w.Body.String())
 		}
 	}
-	w := doJSON(t, h, "POST", "/v1/chat/completions", plain, inferBody("irham-model-flash", false))
+	w := doJSON(t, h, "POST", "/v1/chat/completions", plain, inferBody("jenderal-model-flash", false))
 	if w.Code != 402 || errCode(t, w) != "no_active_pass" || !strings.Contains(w.Body.String(), "Rp25.000") ||
 		!strings.Contains(w.Body.String(), "3 request per 5 jam") {
 		t.Fatalf("jatah habis: %d %s", w.Code, w.Body.String())
@@ -222,7 +222,7 @@ func TestCloudRulesAllUsers(t *testing.T) {
 	}))
 	defer mock.Close()
 	p := seedMockProvider(t, st, "Mock", "mk", mock.URL)
-	if _, err := st.CreateModel(p.ID, "flash-model", "irham-model-flash", "Flash", 0, 0, 100000, store.ModelCap{}, true); err != nil {
+	if _, err := st.CreateModel(p.ID, "flash-model", "jenderal-model-flash", "Flash", 0, 0, 100000, store.ModelCap{}, true); err != nil {
 		t.Fatal(err)
 	}
 	if err := st.SetCloudRulesAllUsers(true); err != nil {
@@ -246,15 +246,15 @@ func TestCloudRulesAllUsers(t *testing.T) {
 		t.Fatalf("model lain: %d %s", w.Code, w.Body.String())
 	}
 	for i := 0; i < 2; i++ {
-		if w := doJSON(t, h, "POST", "/v1/chat/completions", key, inferBody("irham-model-flash", false)); w.Code != 200 {
+		if w := doJSON(t, h, "POST", "/v1/chat/completions", key, inferBody("jenderal-model-flash", false)); w.Code != 200 {
 			t.Fatalf("flash #%d: %d %s", i+1, w.Code, w.Body.String())
 		}
 	}
-	if w := doJSON(t, h, "POST", "/v1/chat/completions", key, inferBody("irham-model-flash", false)); w.Code != 402 || errCode(t, w) != "no_active_pass" {
+	if w := doJSON(t, h, "POST", "/v1/chat/completions", key, inferBody("jenderal-model-flash", false)); w.Code != 402 || errCode(t, w) != "no_active_pass" {
 		t.Fatalf("jatah habis: %d %s", w.Code, w.Body.String())
 	}
 	w := doJSON(t, h, "GET", "/v1/models", key, nil)
-	if w.Code != 200 || !strings.Contains(w.Body.String(), "irham-model-flash") || strings.Contains(w.Body.String(), "mock-model") {
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "jenderal-model-flash") || strings.Contains(w.Body.String(), "mock-model") {
 		t.Fatalf("/v1/models: %d %s", w.Code, w.Body.String())
 	}
 	if cv := app.meCloudView(u, time.Now()); cv == nil || cv["other_models_use_quota"] != false || cv["free_requests"] != 2 {
@@ -287,6 +287,38 @@ func TestCloudFreeOverride(t *testing.T) {
 	}
 	app.ensureFreePass(u, time.Now())
 	if fp := freePasses(t, st, u.ID, time.Now()); len(fp) != 1 || fp[0].RequestsTotal != 500 {
+		t.Fatalf("pass gratis = %+v", fp)
+	}
+}
+
+// Nama lama model Cloud (irham-model-flash) tetap diterima dan dihitung di
+// pass yang sama, juga lewat API key yang hanya mengizinkan nama lama.
+func TestLegacyCloudModelName(t *testing.T) {
+	app, st, _ := appTestEnv(t)
+	h := app.Handler()
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"id":"c","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"Halo"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":10}}`)
+	}))
+	defer mock.Close()
+	p := seedMockProvider(t, st, "Mock", "mk", mock.URL)
+	if _, err := st.CreateModel(p.ID, "flash-model", "jenderal-model-flash", "Flash", 0, 0, 100000, store.ModelCap{}, true); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.SetCloudRulesAllUsers(true)
+	u, err := st.CreateUser("lama@example.com", "Sandi-Kuat-123", store.RoleMember)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plain, hash, _ := crypto.NewAPIKey()
+	if _, err := st.CreateAPIKey(u.ID, "uji", plain, hash, "", "", "", 0, 0, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"irham-model-flash", "jenderal-model-flash"} {
+		if w := doJSON(t, h, "POST", "/v1/chat/completions", plain, inferBody(name, false)); w.Code != 200 {
+			t.Fatalf("%s: %d %s", name, w.Code, w.Body.String())
+		}
+	}
+	if fp := freePasses(t, st, u.ID, time.Now()); len(fp) != 1 || fp[0].RequestsUsed != 2 {
 		t.Fatalf("pass gratis = %+v", fp)
 	}
 }

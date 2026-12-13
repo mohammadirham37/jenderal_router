@@ -323,6 +323,7 @@ func (a *App) handleMeChat(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": "model dan messages wajib"})
 		return
 	}
+	internal.Model = canonicalModel(internal.Model)
 	var opt struct {
 		Stream         *bool `json:"stream"`
 		ConversationID int64 `json:"conversation_id"`

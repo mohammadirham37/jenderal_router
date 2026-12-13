@@ -334,6 +334,7 @@ func (a *App) handleStartRun(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, 400, map[string]string{"error": "model wajib"})
 		return
 	}
+	p.Model = canonicalModel(p.Model)
 	p.Content = strings.TrimSpace(p.Content)
 	if p.Content == "" && len(p.Attachments) == 0 {
 		writeJSON(w, 400, map[string]string{"error": "pesan kosong"})

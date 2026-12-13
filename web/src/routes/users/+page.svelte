@@ -710,7 +710,7 @@
 			<span>
 				<b>Semua akun memakai aturan JenderalCode Cloud AI</b><br />
 				<span class="muted small">
-					Chat, API key dan aplikasi desktop semua member/viewer hanya bisa memakai <span class="mono">irham-model-flash</span>,
+					Chat, API key dan aplikasi desktop semua member/viewer hanya bisa memakai <span class="mono">jenderal-model-flash</span>,
 					dihitung di jatah per 5 jam (gratis 100, Unsoed 200, + paket berbayar). Kuota default di bawah lalu hanya berlaku untuk admin.
 				</span>
 			</span>

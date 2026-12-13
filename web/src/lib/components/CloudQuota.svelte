@@ -1,5 +1,5 @@
 <script lang="ts">
-	// Jatah model Cloud (irham-model-flash) untuk akun Unsoed/prabayar, dari
+	// Jatah model Cloud (jenderal-model-flash) untuk akun Unsoed/prabayar, dari
 	// /api/me/usage → cloud. variant "full" (dashboard): sisa per pass, cara
 	// kerja kuota dan langkah membeli paket di aplikasi JenderalCode.
 	// variant "compact" (chat, Kelola API): satu baris sisa + ajakan membeli.
@@ -24,7 +24,7 @@
 	const date = (iso: string | null | undefined) =>
 		iso ? new Date(iso).toLocaleString('id-ID', { day: 'numeric', month: 'long', year: 'numeric', hour: '2-digit', minute: '2-digit' }) : '';
 
-	const model = $derived((cloud?.models ?? ['irham-model-flash'])[0]);
+	const model = $derived((cloud?.models ?? ['jenderal-model-flash'])[0]);
 	const plan = $derived(cloud?.plan);
 	const paid = $derived(cloud?.paid);
 	const passes = $derived([...(cloud?.passes ?? [])].sort((a: any, b: any) => (a.free === b.free ? 0 : a.free ? 1 : -1)));

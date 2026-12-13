@@ -25,7 +25,7 @@ model lewat API `/v1` biasa dengan token perangkat.
 - **Token perangkat dibatasi**: paling banyak 5 token desktop aktif per user
   (login baru mencabut yang tertua, cache gate ikut dibersihkan). User
   standard (akun dashboard, mis. anggota Unsoed) yang masuk lewat desktop
-  hanya mendapat model Cloud (`irham-model-flash`) pada token itu, bukan
+  hanya mendapat model Cloud (`jenderal-model-flash`) pada token itu, bukan
   `*`, supaya login desktop tidak melewati batasan key dari admin.
 - **Pengembalian request gagal**: hanya ke jendela tempat request dipesan;
   request jendela lama yang gagal setelah jendela baru dimulai tidak
@@ -34,7 +34,7 @@ model lewat API `/v1` biasa dengan token perangkat.
   dibaca untuk event `payment*` (event lain seperti refund tidak pernah
   dianggap lunas).
 - **Paket** (`plans`): yang dijual `monthly-400` "Bulanan" — Rp25.000, 400
-  request per 5 jam, berlaku 30 hari (720 jam), model `irham-model-flash`,
+  request per 5 jam, berlaku 30 hari (720 jam), model `jenderal-model-flash`,
   tanpa batas biaya (model di server sendiri). `daily-400` (Rp10.000, 400
   request/24 jam) tidak dijual lagi; pass yang sudah dibeli tetap berlaku.
   Belum ada UI/API admin; ubah langsung di tabel `plans` (kolom `models` =
@@ -48,7 +48,7 @@ model lewat API `/v1` biasa dengan token perangkat.
   jendela dari setting `cloud_free_daily_requests` (nama lama; bawaan 100,
   `0` = mati), langsung berlaku; email Unsoed (`@unsoed.ac.id`,
   `@mhs.unsoed.ac.id`) memakai `cloud_free_daily_requests_unsoed` (bawaan
-  400). Model `irham-model-flash`, tanpa batas biaya. Indeks unik parsial
+  400). Model `jenderal-model-flash`, tanpa batas biaya. Indeks unik parsial
   `idx_passes_free` menjamin satu pass per user. Pass `free-daily` lama
   diakhiri oleh migrasi. Di `/api/desktop/account` pass berjendela membawa
   `window_hours`, `window_resets_at` (null bila jendela belum berjalan) dan
@@ -111,14 +111,14 @@ harus sama persis). Order pending yang lewat batas waktu ditandai `expired`
 tiap menit; pembayaran yang tetap masuk setelahnya tetap dihormati.
 
 Akun Unsoed (billing standard, login web): permintaan ke model Cloud
-(`irham-model-flash`) dihitung di pass, bukan di kuota akun — pass gratis
+(`jenderal-model-flash`) dihitung di pass, bukan di kuota akun — pass gratis
 `cloud_free_daily_requests_unsoed` (bawaan 200, migrasi 0011) per 5 jam plus
 paket yang dibeli di aplikasi JenderalCode (order diizinkan untuk akun Unsoed).
 Berlaku di semua jalur: `/v1` (API key/token desktop), `/api/me/chat` dan agen
 chat. Model lain tetap memakai kuota akun per 5 jam (default 100 request, Unsoed 200). Jatah habis → `402 no_active_pass`
 dengan pesan waktu reset dan cara membeli. `/api/me/usage` menyertakan `cloud`
 (jatah, pass, paket) yang ditampilkan di Dashboard (kartu "Kuota
-irham-model-flash" berisi cara membeli), Chat dan Kelola API.
+jenderal-model-flash" berisi cara membeli), Chat dan Kelola API.
 
 Satu paket berbayar sekaligus: `POST /api/desktop/orders` menjawab `409
 plan_active` selama pass berbayar masih berlaku (pass berjendela sampai

@@ -31,7 +31,7 @@ func TestMigrationSeedsPlansAndDefaults(t *testing.T) {
 		t.Fatalf("paket bulanan tidak ada: %v", err)
 	}
 	if p.Name != "Bulanan" || p.PriceIDR != 25000 || p.Requests != 400 || p.DurationHours != 720 || p.WindowHours != 5 ||
-		p.CostCapUSD != 0 || !p.Active || len(p.Models) != 1 || p.Models[0] != "irham-model-flash" {
+		p.CostCapUSD != 0 || !p.Active || len(p.Models) != 1 || p.Models[0] != "jenderal-model-flash" {
 		t.Fatalf("paket bulanan = %+v", p)
 	}
 	plans, _ := s.ListActivePlans()
@@ -51,11 +51,11 @@ func TestReserveReleaseAndCost(t *testing.T) {
 	s := newTestStore(t)
 	u := newPrepaidUser(t, s, "meter@test")
 	now := time.Now()
-	p, err := s.GrantPass(u.ID, "t", "Uji", 2, 0.01, []string{"irham-model-flash"}, now.Add(-time.Minute), now.Add(time.Hour))
+	p, err := s.GrantPass(u.ID, "t", "Uji", 2, 0.01, []string{"jenderal-model-flash"}, now.Add(-time.Minute), now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
-	names := []string{"irham-model-flash"}
+	names := []string{"jenderal-model-flash"}
 
 	id, err := s.ReservePassRequest(u.ID, names, now)
 	if err != nil || id != p.ID {
@@ -101,17 +101,17 @@ func TestReserveModelCoverageAndExpiry(t *testing.T) {
 	s := newTestStore(t)
 	u := newPrepaidUser(t, s, "cover@test")
 	now := time.Now()
-	if _, err := s.ReservePassRequest(u.ID, []string{"irham-model-flash"}, now); !errors.Is(err, ErrNoActivePass) {
+	if _, err := s.ReservePassRequest(u.ID, []string{"jenderal-model-flash"}, now); !errors.Is(err, ErrNoActivePass) {
 		t.Fatalf("tanpa pass harus ErrNoActivePass, dapat %v", err)
 	}
 	// pass kedaluwarsa tidak dihitung aktif
-	if _, err := s.GrantPass(u.ID, "old", "Lama", 10, 0, []string{"irham-model-flash"}, now.Add(-48*time.Hour), now.Add(-time.Second)); err != nil {
+	if _, err := s.GrantPass(u.ID, "old", "Lama", 10, 0, []string{"jenderal-model-flash"}, now.Add(-48*time.Hour), now.Add(-time.Second)); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := s.ReservePassRequest(u.ID, []string{"irham-model-flash"}, now); !errors.Is(err, ErrNoActivePass) {
+	if _, err := s.ReservePassRequest(u.ID, []string{"jenderal-model-flash"}, now); !errors.Is(err, ErrNoActivePass) {
 		t.Fatalf("pass kedaluwarsa harus ErrNoActivePass, dapat %v", err)
 	}
-	p, err := s.GrantPass(u.ID, "t", "Uji", 10, 0, []string{"irham-model-flash"}, now.Add(-time.Minute), now.Add(time.Hour))
+	p, err := s.GrantPass(u.ID, "t", "Uji", 10, 0, []string{"jenderal-model-flash"}, now.Add(-time.Minute), now.Add(time.Hour))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -119,11 +119,11 @@ func TestReserveModelCoverageAndExpiry(t *testing.T) {
 		t.Fatalf("model lain harus ErrModelNotCovered, dapat %v", err)
 	}
 	// padanan nama (alias ↔ public_id) diterima
-	if id, err := s.ReservePassRequest(u.ID, []string{"prov/flash", "irham-model-flash"}, now); err != nil || id != p.ID {
+	if id, err := s.ReservePassRequest(u.ID, []string{"prov/flash", "jenderal-model-flash"}, now); err != nil || id != p.ID {
 		t.Fatalf("padanan alias: id=%d err=%v", id, err)
 	}
 	// saat pass lewat waktunya, request ditolak walau sisa masih ada
-	if _, err := s.ReservePassRequest(u.ID, []string{"irham-model-flash"}, now.Add(2*time.Hour)); !errors.Is(err, ErrNoActivePass) {
+	if _, err := s.ReservePassRequest(u.ID, []string{"jenderal-model-flash"}, now.Add(2*time.Hour)); !errors.Is(err, ErrNoActivePass) {
 		t.Fatalf("setelah expiry harus ErrNoActivePass, dapat %v", err)
 	}
 }
@@ -132,9 +132,9 @@ func TestReserveStacksSoonestExpiryFirst(t *testing.T) {
 	s := newTestStore(t)
 	u := newPrepaidUser(t, s, "stack@test")
 	now := time.Now()
-	later, _ := s.GrantPass(u.ID, "t", "B", 5, 0, []string{"irham-model-flash"}, now.Add(-time.Minute), now.Add(20*time.Hour))
-	sooner, _ := s.GrantPass(u.ID, "t", "A", 2, 0, []string{"irham-model-flash"}, now.Add(-time.Minute), now.Add(2*time.Hour))
-	names := []string{"irham-model-flash"}
+	later, _ := s.GrantPass(u.ID, "t", "B", 5, 0, []string{"jenderal-model-flash"}, now.Add(-time.Minute), now.Add(20*time.Hour))
+	sooner, _ := s.GrantPass(u.ID, "t", "A", 2, 0, []string{"jenderal-model-flash"}, now.Add(-time.Minute), now.Add(2*time.Hour))
+	names := []string{"jenderal-model-flash"}
 	for i, want := range []int64{sooner.ID, sooner.ID, later.ID, later.ID} {
 		id, err := s.ReservePassRequest(u.ID, names, now)
 		if err != nil || id != want {
@@ -152,8 +152,8 @@ func TestReserveConcurrentNeverOverspends(t *testing.T) {
 	s := newTestStore(t)
 	u := newPrepaidUser(t, s, "race@test")
 	now := time.Now()
-	a, _ := s.GrantPass(u.ID, "t", "A", 25, 0, []string{"irham-model-flash"}, now.Add(-time.Minute), now.Add(time.Hour))
-	b, _ := s.GrantPass(u.ID, "t", "B", 15, 0, []string{"irham-model-flash"}, now.Add(-time.Minute), now.Add(3*time.Hour))
+	a, _ := s.GrantPass(u.ID, "t", "A", 25, 0, []string{"jenderal-model-flash"}, now.Add(-time.Minute), now.Add(time.Hour))
+	b, _ := s.GrantPass(u.ID, "t", "B", 15, 0, []string{"jenderal-model-flash"}, now.Add(-time.Minute), now.Add(3*time.Hour))
 
 	var ok, denied atomic.Int64
 	var wg sync.WaitGroup
@@ -161,7 +161,7 @@ func TestReserveConcurrentNeverOverspends(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			_, err := s.ReservePassRequest(u.ID, []string{"irham-model-flash"}, now)
+			_, err := s.ReservePassRequest(u.ID, []string{"jenderal-model-flash"}, now)
 			switch {
 			case err == nil:
 				ok.Add(1)

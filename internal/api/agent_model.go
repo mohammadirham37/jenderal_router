@@ -43,6 +43,7 @@ func (e *errQuota) Error() string { return e.reason }
 // pemakaian & kuota). Dipakai agen chat server-side; endpoint
 // /api/me/chat (format OpenAI) tetap punya jalurnya sendiri.
 func (a *App) chatOnce(ctx context.Context, u *store.User, req *translate.ChatRequest, h chatHooks) (_ *chatOnceResult, retErr error) {
+	req.Model = canonicalModel(req.Model)
 	metered := a.passMetered(u, req.Model)
 	if !metered {
 		if qs := usage.QuotaCheck(a.st, u.ID, 0); !qs.OK {

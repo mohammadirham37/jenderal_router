@@ -68,7 +68,7 @@
 		return { list, tightest: list[0] ?? null, unlimited: list.length === 0, totalReq: quota.today?.requests ?? 0 };
 	});
 	const periodLabel = (p: string) => (p === 'month' ? 'bulanan' : p === '5h' ? 'per 5 jam' : 'harian');
-	// model Cloud (irham-model-flash) dihitung dengan pass per 5 jam, bukan kuota akun
+	// model Cloud (jenderal-model-flash) dihitung dengan pass per 5 jam, bukan kuota akun
 	const cloudSel = $derived(!!quota?.cloud && (quota.cloud.models ?? []).includes(model));
 	const cloudTip = $derived.by(() => {
 		const c = quota?.cloud;

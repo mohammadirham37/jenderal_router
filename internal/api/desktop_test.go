@@ -335,7 +335,7 @@ func TestPrepaidInferenceMetering(t *testing.T) {
 
 	now := time.Now()
 	// pass untuk model lain → 403 model_not_allowed
-	if _, err := st.GrantPass(u.ID, "x", "Lain", 5, 0, []string{"irham-model-flash"}, now.Add(-time.Minute), now.Add(time.Hour)); err != nil {
+	if _, err := st.GrantPass(u.ID, "x", "Lain", 5, 0, []string{"jenderal-model-flash"}, now.Add(-time.Minute), now.Add(time.Hour)); err != nil {
 		t.Fatal(err)
 	}
 	if w := doJSON(t, h, "POST", "/v1/chat/completions", tok, inferBody("mk/mock-model", false)); w.Code != 403 || !strings.Contains(w.Body.String(), "model_not_allowed") {
@@ -726,7 +726,7 @@ func TestDesktopUsageMonth(t *testing.T) {
 	now := time.Now().UTC()
 	ins := func(uid int64, ts time.Time, status int) {
 		if _, err := st.DB.Exec(`INSERT INTO request_logs (ts, user_id, requested_model, status, tokens_in, tokens_out, cost_usd) VALUES (?,?,?,?,?,?,?)`,
-			ts.Format(time.RFC3339Nano), uid, "irham-model-flash", status, 100, 50, 0.123); err != nil {
+			ts.Format(time.RFC3339Nano), uid, "jenderal-model-flash", status, 100, 50, 0.123); err != nil {
 			t.Fatal(err)
 		}
 	}

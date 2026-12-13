@@ -51,11 +51,11 @@ func errNoActivePass() *apigate.APIError {
 
 // errCloudWindowUsed jatah model Cloud akun Unsoed habis untuk jendela ini.
 func (a *App) errCloudWindowUsed(u *store.User, now time.Time) *apigate.APIError {
-	msg := "jatah irham-model-flash Anda (" + strconv.Itoa(a.cloudFreeDailyRequests(u.Email)) + " request per 5 jam) sudah habis"
+	msg := "jatah " + cloudFreeModels[0] + " Anda (" + strconv.Itoa(a.cloudFreeDailyRequests(u.Email)) + " request per 5 jam) sudah habis"
 	if t := a.cloudNextReset(u.ID, now); !t.IsZero() {
 		msg += "; kembali pukul " + t.In(a.tzLocation()).Format("15:04")
 	}
-	msg += ". Tambahan 400 request per 5 jam (Rp25.000/bulan, khusus irham-model-flash) bisa dibeli di aplikasi JenderalCode"
+	msg += ". Tambahan 400 request per 5 jam (Rp25.000/bulan, khusus " + cloudFreeModels[0] + ") bisa dibeli di aplikasi JenderalCode"
 	// 402 no_active_pass seperti akun prabayar: aplikasi JenderalCode lalu
 	// menawarkan pembelian paket (429 akan dicoba ulang oleh klien).
 	return &apigate.APIError{Status: http.StatusPaymentRequired, Type: "insufficient_quota", Code: "no_active_pass", Message: msg}
@@ -101,7 +101,7 @@ func (a *App) isCloudModel(model string) bool {
 }
 
 // cloudOnly akun yang di semua jalur (chat web, API key, aplikasi desktop)
-// hanya memakai model Cloud (irham-model-flash) lewat pass: akun prabayar,
+// hanya memakai model Cloud (jenderal-model-flash) lewat pass: akun prabayar,
 // dan semua akun non-admin bila pengaturan "aturan Cloud AI untuk semua
 // akun" aktif. Admin selalu memakai kuota standar dan semua model.
 func (a *App) cloudOnly(u *store.User) bool {

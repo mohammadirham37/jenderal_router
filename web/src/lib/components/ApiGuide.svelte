@@ -63,10 +63,10 @@
 			steps: [
 				'Unduh & pasang JenderalCode dari <a href="https://code.jenderalcorp.com" target="_blank" rel="noopener">code.jenderalcorp.com</a> (macOS, Windows, Linux)',
 				'Buka menu <b>Providers</b>. Di kartu <b>JenderalCode Cloud</b> paling atas, klik <b>Sign in with Google</b> lalu selesaikan login di browser',
-				'Selesai: provider tersambung otomatis, tanpa Base URL atau API key. Pilih model <b>irham-model-flash</b>, buka folder proyek Anda, lalu minta agen mengerjakan tugas coding',
+				'Selesai: provider tersambung otomatis, tanpa Base URL atau API key. Pilih model <b>jenderal-model-flash</b>, buka folder proyek Anda, lalu minta agen mengerjakan tugas coding',
 				'Setiap hari ada jatah request gratis; sisa request dan riwayat pemakaian terlihat di JenderalCode. Ingin memakai API key di bawah? Pilih <b>Providers</b> → <b>Add provider</b> → <b>Custom OpenAI-compatible</b> dengan isian kedua'
 			],
-			code: (k) => `Cara paling mudah (tanpa API key)\nProvider : JenderalCode Cloud (sudah ada di aplikasi)\nMasuk    : Sign in with Google\nModel    : irham-model-flash\n\nAlternatif: memakai API key\nPreset   : Custom OpenAI-compatible\nName     : JenderalRouter\nBase URL : ${baseURL}\nAPI key  : ${k}\nModel    : ${modelId}`
+			code: (k) => `Cara paling mudah (tanpa API key)\nProvider : JenderalCode Cloud (sudah ada di aplikasi)\nMasuk    : Sign in with Google\nModel    : jenderal-model-flash\n\nAlternatif: memakai API key\nPreset   : Custom OpenAI-compatible\nName     : JenderalRouter\nBase URL : ${baseURL}\nAPI key  : ${k}\nModel    : ${modelId}`
 		},
 		{
 			id: 'python', label: 'Python', hint: 'skrip & notebook', lang: 'python',

@@ -34,7 +34,19 @@ const (
 )
 
 // cloudFreeModels model yang dicakup free tier.
-var cloudFreeModels = []string{"irham-model-flash"}
+var cloudFreeModels = []string{"jenderal-model-flash"}
+
+// legacyCloudModel nama lama model Cloud; request dengan nama ini dipetakan
+// ke cloudFreeModels[0] (aplikasi lama, API key dan percakapan tersimpan).
+const legacyCloudModel = "irham-model-flash"
+
+// canonicalModel memetakan nama model lama ke nama barunya.
+func canonicalModel(name string) string {
+	if strings.EqualFold(strings.TrimSpace(name), legacyCloudModel) && len(cloudFreeModels) > 0 {
+		return cloudFreeModels[0]
+	}
+	return name
+}
 
 // cloudFreeDailyRequests jatah gratis per jendela untuk email ini.
 func (a *App) cloudFreeDailyRequests(email string) int {
