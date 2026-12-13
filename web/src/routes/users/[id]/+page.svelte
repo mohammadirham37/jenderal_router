@@ -220,13 +220,15 @@
 			<div class="muted small cnote">
 				Jatah dihitung per jendela bergulir {c.window_hours} jam: jendela dimulai pada request pertama, dan saat berakhir
 				pemakaian kembali ke 0. Jatah gratis dan paket dijumlahkan.
-				{#if c.prepaid}Akun prabayar memakai pass untuk semua model, jadi kuota akun di bawah tidak dipakai.{:else}Model lain tetap memakai kuota akun di bawah.{/if}
+				{#if c.other_models_use_quota}Model lain tetap memakai kuota akun di bawah.{:else}Akun ini hanya bisa memakai model Cloud, dan semuanya dihitung di jatah di atas.{/if}
 			</div>
 		</div>
 	{/if}
 
+	<!-- akun dengan aturan Cloud AI tidak memakai kuota akun: kartunya disembunyikan -->
+	{#if !res.cloud || res.cloud.other_models_use_quota}
 	<div class="card" style="margin-top:14px">
-		<h2><Gauge size={16} /> {t('quota')}{#if res.cloud}{res.cloud.prepaid ? ' akun (tidak dipakai, akun prabayar)' : ' akun (model lain)'}{/if}</h2>
+		<h2><Gauge size={16} /> {t('quota')}{#if res.cloud} akun (model lain){/if}</h2>
 		{#each res.quotas as q (q.id)}
 			<div class="quota">
 				<div class="kv small">
@@ -250,6 +252,7 @@
 			<div class="muted small">Belum ada kuota — pemakaian tanpa batas. Atur dari halaman {t('users')}.</div>
 		{/each}
 	</div>
+	{/if}
 
 	<div class="card" style="margin-top:14px">
 		<h2>Per model</h2>
