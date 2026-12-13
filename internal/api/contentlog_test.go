@@ -258,3 +258,62 @@ func TestAdminViewLogContentAndPurge(t *testing.T) {
 		t.Errorf("purged content = %d %s", w.Code, w.Body.String())
 	}
 }
+
+func TestAdminUserQuestions(t *testing.T) {
+	app, st, h, plain, k := contentEnv(t)
+	st.SetKeyLogContent(k.ID, true)
+	app.gate.InvalidateKey(k.KeyHash)
+	agentStep := func(tool bool) []byte {
+		msgs := []map[string]any{{"role": "system", "content": "sys"},
+			{"role": "user", "content": "kenapa build gagal?\n\n--- Attached files ---\nmain.go"}}
+		if tool {
+			msgs = append(msgs, map[string]any{"role": "assistant", "content": "cek"},
+				map[string]any{"role": "tool", "tool_call_id": "c1", "content": "hasil"})
+		}
+		b, _ := json.Marshal(map[string]any{"model": "mk/mock-model", "messages": msgs})
+		return b
+	}
+	doJSON(t, h, "POST", "/v1/chat/completions", plain, chatBody(false, "halo pertama"))
+	lastLogContent(t, st, 1)
+	doJSON(t, h, "POST", "/v1/chat/completions", plain, agentStep(false))
+	lastLogContent(t, st, 2)
+	doJSON(t, h, "POST", "/v1/chat/completions", plain, agentStep(true))
+	lastLogContent(t, st, 3)
+	dev, _ := st.GetUserByEmail("dev@test")
+	conv, err := st.CreateConversation(dev.ID, "Judul", "mk/mock-model", "", nil, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := st.AddMessageWithMeta(conv.ID, "user", "pertanyaan chat web", "", "", ""); err != nil {
+		t.Fatal(err)
+	}
+
+	cookie, _ := loginAs(app, t, "admin@test", "Sandi-Kuat-123")
+	w := dashReq(app, "GET", "/api/admin/users/"+fmtInt(dev.ID)+"/questions", nil, cookie, "")
+	if w.Code != 200 {
+		t.Fatalf("questions = %d %s", w.Code, w.Body.String())
+	}
+	var res struct {
+		Questions []userQuestion `json:"questions"`
+		Logging   bool           `json:"logging"`
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &res); err != nil {
+		t.Fatal(err)
+	}
+	var api []userQuestion
+	chat := 0
+	for _, q := range res.Questions {
+		if q.Source == "api" {
+			api = append(api, q)
+		} else if q.Question == "pertanyaan chat web" {
+			chat++
+		}
+	}
+	if len(api) != 2 || api[0].Question != "kenapa build gagal?" || api[0].Requests != 2 || !api[0].Attached ||
+		api[1].Question != "halo pertama" || api[1].Requests != 1 || chat != 1 {
+		t.Fatalf("questions = %+v", res.Questions)
+	}
+	if w := dashReq(app, "GET", "/api/admin/audit", nil, cookie, ""); !strings.Contains(w.Body.String(), "user.questions.view") {
+		t.Error("view not audited")
+	}
+}

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import { UserRound, ArrowLeft, Activity, Coins, Gauge, AlertTriangle, Timer, KeyRound, RefreshCw, MessagesSquare, ShieldAlert, FileSearch } from '@lucide/svelte';
+	import { UserRound, ArrowLeft, Activity, Coins, Gauge, AlertTriangle, Timer, KeyRound, RefreshCw, MessagesSquare, ShieldAlert, FileSearch, MessageCircleQuestion, Paperclip } from '@lucide/svelte';
 	import { page } from '$app/state';
 	import { api, fmtNum, fmtCost, fmtTs, md } from '#lib/api.js';
 	import { t, toast } from '#lib/stores.svelte.js';
@@ -68,6 +68,36 @@
 		catch (e: any) { toast(e.message, 'err'); }
 		convLoading = 0;
 	}
+
+	// ---- pertanyaan user ke AI (isi request API yang dicatat + chat web) ----
+	let qs = $state<any[] | null>(null);
+	let qErr = $state('');
+	let qLogging = $state(true);
+	let qDays = $state(7);
+	let qSearch = $state('');
+	let qSource = $state<'all' | 'api' | 'chat'>('all');
+	let qShown = $state(30);
+	let qOpen = $state<Record<number, boolean>>({});
+	function loadQuestions() {
+		const id = page.params.id;
+		qs = null;
+		qErr = '';
+		api.get(`/api/admin/users/${id}/questions`)
+			.then((r) => {
+				qs = r.questions || [];
+				qLogging = !!r.logging;
+				qDays = r.retention_days || 7;
+			})
+			.catch((e) => (qErr = e.message));
+	}
+	$effect(() => { void page.params.id; loadQuestions(); });
+	const qFiltered = $derived(
+		(qs || []).filter(
+			(q) =>
+				(qSource === 'all' || q.source === qSource) &&
+				(!qSearch || q.question.toLowerCase().includes(qSearch.toLowerCase()))
+		)
+	);
 
 	const u = $derived(res?.user);
 	const us = $derived(res?.usage);
@@ -253,6 +283,68 @@
 		{/each}
 	</div>
 	{/if}
+
+	<div class="card" style="margin-top:14px">
+		<div class="kv" style="margin-bottom:8px">
+			<h2 style="margin:0"><MessageCircleQuestion size={16} /> Pertanyaan ke AI</h2>
+			{#if qs}<span class="muted small">{qFiltered.length} pertanyaan</span>{/if}
+			<span class="grow"></span>
+			<div class="seg" role="tablist" aria-label="sumber">
+				<button class:on={qSource === 'all'} onclick={() => (qSource = 'all')}>Semua</button>
+				<button class:on={qSource === 'api'} onclick={() => (qSource = 'api')}>API / aplikasi</button>
+				<button class:on={qSource === 'chat'} onclick={() => (qSource = 'chat')}>Chat web</button>
+			</div>
+			<input style="max-width:220px" bind:value={qSearch} placeholder="cari pertanyaan…" aria-label="cari pertanyaan" />
+			<button class="btn ghost sm" onclick={loadQuestions} title="Muat ulang"><RefreshCw size={13} /></button>
+		</div>
+		<p class="muted small" style="margin:0 0 10px">
+			<ShieldAlert size={12} style="vertical-align:-2px" />
+			Pesan terakhir user di setiap request (API key & aplikasi JenderalCode, {qDays} hari terakhir, hanya saat pencatatan isi menyala) dan di chat web.
+			Langkah agen dengan pertanyaan yang sama digabung. Bersifat pribadi: setiap kali daftar ini dibuka tercatat di audit log.
+		</p>
+		{#if !qLogging}
+			<p class="small qwarn">Pencatatan isi untuk user ini mati: pertanyaan baru lewat API key/aplikasi tidak tercatat. Nyalakan di kartu "Pencatatan isi request API".</p>
+		{/if}
+		{#if qErr}
+			<span class="muted small">{qErr}</span>
+		{:else if !qs}
+			<span class="spinner dark"></span>
+		{:else}
+			<ul class="qlist">
+				{#each qFiltered.slice(0, qShown) as q, i (q.source + (q.log_id || q.ts) + i)}
+					<li>
+						<div class="qmeta small">
+							<span class="mono">{fmtTs(q.ts)}</span>
+							{#if q.source === 'chat'}
+								<span class="badge">Chat web</span>
+								{#if q.conversation_title}<span class="muted">{q.conversation_title}</span>{/if}
+							{:else}
+								<span class="badge">{q.key_name || 'API key'}</span>
+							{/if}
+							{#if q.model}<span class="mono muted">{q.model}</span>{/if}
+							{#if q.requests > 1}<span class="muted" title="langkah agen untuk pertanyaan yang sama">×{q.requests} request</span>{/if}
+							{#if q.attached}<span class="muted"><Paperclip size={11} style="vertical-align:-1px" /> lampiran</span>{/if}
+							<span class="grow"></span>
+							{#if q.source === 'api' && q.log_id}
+								<button class="btn ghost sm" onclick={() => (openLog = String(q.log_id))}>Isi</button>
+							{:else if q.conversation_id}
+								<button class="btn ghost sm" onclick={() => viewConv({ id: q.conversation_id })}>Buka</button>
+							{/if}
+						</div>
+						<div class="qtext" class:clamp={!qOpen[i]}>{q.question}</div>
+						{#if q.question.length > 320 || q.question.split('\n').length > 5}
+							<button class="linkbtn small" onclick={() => (qOpen[i] = !qOpen[i])}>{qOpen[i] ? 'ringkas' : 'selengkapnya'}</button>
+						{/if}
+					</li>
+				{:else}
+					<li class="muted small">Belum ada pertanyaan yang tercatat.</li>
+				{/each}
+			</ul>
+			{#if qFiltered.length > qShown}
+				<button class="btn ghost sm" style="margin-top:8px" onclick={() => (qShown += 30)}>Tampilkan lebih banyak ({qFiltered.length - qShown} lagi)</button>
+			{/if}
+		{/if}
+	</div>
 
 	<div class="card" style="margin-top:14px">
 		<h2>Per model</h2>
@@ -449,4 +541,15 @@
 	.cmsg.user { background: var(--surface-2); }
 	.cbody { margin-top: 4px; font-size: 13.5px; overflow-wrap: anywhere; }
 	.cbody.plain { white-space: pre-wrap; }
+	.qlist { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; }
+	.qlist li { padding: 10px 0; border-top: 1px solid var(--border); }
+	.qlist li:first-child { border-top: 0; }
+	.qmeta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-bottom: 4px; }
+	.qtext { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 13.5px; line-height: 1.55; }
+	.qtext.clamp { display: -webkit-box; -webkit-line-clamp: 5; line-clamp: 5; -webkit-box-orient: vertical; overflow: hidden; }
+	.linkbtn { background: none; border: 0; padding: 2px 0; color: var(--accent); cursor: pointer; }
+	.qwarn { margin: 0 0 10px; padding: 6px 10px; border-radius: 8px; color: var(--warn); background: color-mix(in srgb, var(--warn) 10%, transparent); }
+	.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
+	.seg button { background: none; border: 0; padding: 4px 10px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
+	.seg button.on { background: var(--surface-2); color: var(--text); }
 </style>
