@@ -26,7 +26,10 @@ const (
 	settingCloudFreeDailyUnsoed = "cloud_free_daily_requests_unsoed"
 	// settingCloudFreeOverrides jatah per 5 jam khusus per email, JSON
 	// {"email": n}; mengalahkan jatah default dan Unsoed.
-	settingCloudFreeOverrides   = "cloud_free_requests_overrides"
+	settingCloudFreeOverrides = "cloud_free_requests_overrides"
+	// settingCloudFreeAdmin jatah per 5 jam akun admin (bawaan 500).
+	settingCloudFreeAdmin       = "cloud_free_requests_admin"
+	defaultCloudFreeAdmin       = 500
 	defaultCloudFreeDaily       = 100
 	defaultCloudFreeDailyUnsoed = 200
 	// cloudWindowHours panjang jendela jatah free tier.
@@ -57,6 +60,18 @@ func (a *App) cloudFreeDailyRequests(email string) int {
 		return a.intSetting(settingCloudFreeDailyUnsoed, defaultCloudFreeDailyUnsoed)
 	}
 	return a.intSetting(settingCloudFreeDaily, defaultCloudFreeDaily)
+}
+
+// cloudFreeRequestsFor jatah per 5 jam untuk user ini: jatah khusus per
+// email, lalu jatah admin, lalu jatah bawaan/Unsoed.
+func (a *App) cloudFreeRequestsFor(u *store.User) int {
+	if n, ok := a.cloudFreeOverride(u.Email); ok {
+		return n
+	}
+	if u.Role == store.RoleAdmin {
+		return a.intSetting(settingCloudFreeAdmin, defaultCloudFreeAdmin)
+	}
+	return a.cloudFreeDailyRequests(u.Email)
 }
 
 // cloudFreeOverride jatah khusus untuk email ini (bila diatur).
@@ -106,7 +121,7 @@ func (a *App) ensureFreePass(u *store.User, now time.Time) {
 	if !a.cloudAccount(u) {
 		return
 	}
-	n := a.cloudFreeDailyRequests(u.Email)
+	n := a.cloudFreeRequestsFor(u)
 	if err := a.st.EnsureFreePass(u.ID, n, cloudWindowHours, cloudFreeModels, now); err != nil {
 		slog.Error("membuat pass gratis gagal", "user", u.ID, "err", err)
 	}

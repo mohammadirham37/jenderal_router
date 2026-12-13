@@ -261,9 +261,16 @@ func TestCloudRulesAllUsers(t *testing.T) {
 		t.Fatalf("meCloudView = %+v", cv)
 	}
 
-	_, adminKey := newKey("boss@example.com", store.RoleAdmin)
-	if w := doJSON(t, h, "POST", "/v1/chat/completions", adminKey, inferBody("mk/mock-model", false)); w.Code != 200 {
+	// admin ikut aturan yang sama, dengan jatah admin (bawaan 500)
+	admin, adminKey := newKey("boss@example.com", store.RoleAdmin)
+	if w := doJSON(t, h, "POST", "/v1/chat/completions", adminKey, inferBody("mk/mock-model", false)); w.Code != 403 {
 		t.Fatalf("admin model lain: %d %s", w.Code, w.Body.String())
+	}
+	if w := doJSON(t, h, "POST", "/v1/chat/completions", adminKey, inferBody("jenderal-model-flash", false)); w.Code != 200 {
+		t.Fatalf("admin flash: %d %s", w.Code, w.Body.String())
+	}
+	if n := app.cloudFreeRequestsFor(admin); n != defaultCloudFreeAdmin {
+		t.Fatalf("jatah admin = %d", n)
 	}
 }
 

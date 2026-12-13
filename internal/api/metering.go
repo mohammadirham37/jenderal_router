@@ -51,7 +51,7 @@ func errNoActivePass() *apigate.APIError {
 
 // errCloudWindowUsed jatah model Cloud akun Unsoed habis untuk jendela ini.
 func (a *App) errCloudWindowUsed(u *store.User, now time.Time) *apigate.APIError {
-	msg := "jatah " + cloudFreeModels[0] + " Anda (" + strconv.Itoa(a.cloudFreeDailyRequests(u.Email)) + " request per 5 jam) sudah habis"
+	msg := "jatah " + cloudFreeModels[0] + " Anda (" + strconv.Itoa(a.cloudFreeRequestsFor(u)) + " request per 5 jam) sudah habis"
 	if t := a.cloudNextReset(u.ID, now); !t.IsZero() {
 		msg += "; kembali pukul " + t.In(a.tzLocation()).Format("15:04")
 	}
@@ -102,8 +102,8 @@ func (a *App) isCloudModel(model string) bool {
 
 // cloudOnly akun yang di semua jalur (chat web, API key, aplikasi desktop)
 // hanya memakai model Cloud (jenderal-model-flash) lewat pass: akun prabayar,
-// dan semua akun non-admin bila pengaturan "aturan Cloud AI untuk semua
-// akun" aktif. Admin selalu memakai kuota standar dan semua model.
+// dan semua akun (admin juga, dengan jatahnya sendiri) bila pengaturan
+// "aturan Cloud AI untuk semua akun" aktif.
 func (a *App) cloudOnly(u *store.User) bool {
 	if u == nil {
 		return false
@@ -111,7 +111,7 @@ func (a *App) cloudOnly(u *store.User) bool {
 	if u.Billing == store.BillingPrepaid {
 		return true
 	}
-	return u.Role != store.RoleAdmin && a.st.CloudRulesAllUsers()
+	return a.st.CloudRulesAllUsers()
 }
 
 // cloudAccount akun yang punya pass (gratis per 5 jam + paket berbayar):

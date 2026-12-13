@@ -176,7 +176,7 @@ func (a *App) meCloudView(u *store.User, now time.Time) map[string]any {
 	}
 	return map[string]any{
 		"models":        cloudFreeModels,
-		"free_requests": a.cloudFreeDailyRequests(u.Email),
+		"free_requests": a.cloudFreeRequestsFor(u),
 		"window_hours":  cloudWindowHours,
 		"requests_left": left,
 		"passes":        list,
