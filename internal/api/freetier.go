@@ -12,6 +12,7 @@ package api
 // berjalan di server sendiri.
 
 import (
+	"encoding/json"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -23,6 +24,9 @@ import (
 const (
 	settingCloudFreeDaily       = "cloud_free_daily_requests"
 	settingCloudFreeDailyUnsoed = "cloud_free_daily_requests_unsoed"
+	// settingCloudFreeOverrides jatah per 5 jam khusus per email, JSON
+	// {"email": n}; mengalahkan jatah default dan Unsoed.
+	settingCloudFreeOverrides   = "cloud_free_requests_overrides"
 	defaultCloudFreeDaily       = 100
 	defaultCloudFreeDailyUnsoed = 200
 	// cloudWindowHours panjang jendela jatah free tier.
@@ -34,10 +38,33 @@ var cloudFreeModels = []string{"irham-model-flash"}
 
 // cloudFreeDailyRequests jatah gratis per jendela untuk email ini.
 func (a *App) cloudFreeDailyRequests(email string) int {
+	if n, ok := a.cloudFreeOverride(email); ok {
+		return n
+	}
 	if emailDomainAllowed(email) {
 		return a.intSetting(settingCloudFreeDailyUnsoed, defaultCloudFreeDailyUnsoed)
 	}
 	return a.intSetting(settingCloudFreeDaily, defaultCloudFreeDaily)
+}
+
+// cloudFreeOverride jatah khusus untuk email ini (bila diatur).
+func (a *App) cloudFreeOverride(email string) (int, bool) {
+	v, _ := a.st.GetSetting(settingCloudFreeOverrides)
+	if strings.TrimSpace(v) == "" {
+		return 0, false
+	}
+	var m map[string]int
+	if err := json.Unmarshal([]byte(v), &m); err != nil {
+		slog.Error("pengaturan jatah khusus tidak sah", "key", settingCloudFreeOverrides, "err", err)
+		return 0, false
+	}
+	e := strings.ToLower(strings.TrimSpace(email))
+	for k, n := range m {
+		if strings.ToLower(strings.TrimSpace(k)) == e && n >= 0 {
+			return n, true
+		}
+	}
+	return 0, false
 }
 
 func (a *App) intSetting(key string, def int) int {

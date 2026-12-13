@@ -266,3 +266,27 @@ func TestCloudRulesAllUsers(t *testing.T) {
 		t.Fatalf("admin model lain: %d %s", w.Code, w.Body.String())
 	}
 }
+
+// Jatah khusus per email mengalahkan jatah default/Unsoed.
+func TestCloudFreeOverride(t *testing.T) {
+	app, st, _ := appTestEnv(t)
+	_ = st.SetSetting(settingCloudFreeOverrides, `{"Khusus@Example.com": 500}`)
+	if n := app.cloudFreeDailyRequests("khusus@example.com"); n != 500 {
+		t.Fatalf("khusus = %d", n)
+	}
+	if n := app.cloudFreeDailyRequests("lain@example.com"); n != defaultCloudFreeDaily {
+		t.Fatalf("lain = %d", n)
+	}
+	if n := app.cloudFreeDailyRequests("mhs@mhs.unsoed.ac.id"); n != defaultCloudFreeDailyUnsoed {
+		t.Fatalf("unsoed = %d", n)
+	}
+	u, _ := st.CreateUser("khusus@example.com", "Sandi-Kuat-123", store.RoleMember)
+	_ = st.SetCloudRulesAllUsers(true)
+	if fp := freePasses(t, st, u.ID, time.Now()); len(fp) != 0 {
+		t.Fatalf("belum ada pass: %+v", fp)
+	}
+	app.ensureFreePass(u, time.Now())
+	if fp := freePasses(t, st, u.ID, time.Now()); len(fp) != 1 || fp[0].RequestsTotal != 500 {
+		t.Fatalf("pass gratis = %+v", fp)
+	}
+}
