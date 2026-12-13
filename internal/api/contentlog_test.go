@@ -303,7 +303,7 @@ func TestAdminUserQuestions(t *testing.T) {
 	var api []userQuestion
 	chat := 0
 	for _, q := range res.Questions {
-		if q.Source == "api" {
+		if q.Source == "api" && q.Kind == "question" {
 			api = append(api, q)
 		} else if q.Question == "pertanyaan chat web" {
 			chat++
@@ -312,6 +312,34 @@ func TestAdminUserQuestions(t *testing.T) {
 	if len(api) != 2 || api[0].Question != "kenapa build gagal?" || api[0].Requests != 2 || !api[0].Attached ||
 		api[1].Question != "halo pertama" || api[1].Requests != 1 || chat != 1 {
 		t.Fatalf("questions = %+v", res.Questions)
+	}
+	if k, s := requestKind("Project: p\n\n<draft>\nperbaiki login\n</draft>"); k != "enhance" || s != "perbaiki login" {
+		t.Errorf("enhance = %q %q", k, s)
+	}
+	if k, s := requestKind("Branch: main\nChanges: the staged changes\n\n<summary>\n x\n</summary>\n\n<diff>\nd\n</diff>"); k != "commit" ||
+		s != "Branch: main\nChanges: the staged changes" {
+		t.Errorf("commit = %q %q", k, s)
+	}
+	// filter per hari: hari ini (zona JR_TZ) berisi semuanya, kemarin kosong
+	var dayRes struct {
+		Questions []userQuestion `json:"questions"`
+		Days      []questionDay  `json:"days"`
+	}
+	today := time.Now().In(app.questionLocation())
+	for _, c := range []struct {
+		day  string
+		want int
+	}{{today.Format("2006-01-02"), len(res.Questions)}, {today.AddDate(0, 0, -1).Format("2006-01-02"), 0}} {
+		w := dashReq(app, "GET", "/api/admin/users/"+fmtInt(dev.ID)+"/questions?day="+c.day, nil, cookie, "")
+		if err := json.Unmarshal(w.Body.Bytes(), &dayRes); err != nil || len(dayRes.Questions) != c.want {
+			t.Fatalf("day %s = %d %s", c.day, w.Code, w.Body.String())
+		}
+	}
+	if len(dayRes.Days) != 1 || dayRes.Days[0].Day != today.Format("2006-01-02") || dayRes.Days[0].Requests == 0 || dayRes.Days[0].Chats != 1 {
+		t.Fatalf("days = %+v", dayRes.Days)
+	}
+	if w := dashReq(app, "GET", "/api/admin/users/"+fmtInt(dev.ID)+"/questions?day=kemarin", nil, cookie, ""); w.Code != 400 {
+		t.Errorf("bad day = %d", w.Code)
 	}
 	if w := dashReq(app, "GET", "/api/admin/audit", nil, cookie, ""); !strings.Contains(w.Body.String(), "user.questions.view") {
 		t.Error("view not audited")

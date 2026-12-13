@@ -75,26 +75,47 @@
 	let qLogging = $state(true);
 	let qDays = $state(7);
 	let qSearch = $state('');
-	let qSource = $state<'all' | 'api' | 'chat'>('all');
+	let qSource = $state<'all' | 'desktop' | 'api' | 'chat'>('all');
+	let qAuto = $state(false);
 	let qShown = $state(30);
 	let qOpen = $state<Record<number, boolean>>({});
+	// '' = terbaru; selain itu YYYY-MM-DD (zona waktu router)
+	let qDay = $state('');
+	let qDayList = $state<{ day: string; requests: number; chats: number }[]>([]);
+	function dayLabel(d: string) {
+		const [y, m, dd] = d.split('-').map(Number);
+		return new Date(y, m - 1, dd).toLocaleDateString('id-ID', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
+	}
+	function pickDay(d: string) {
+		qDay = d;
+		qShown = 30;
+		loadQuestions();
+	}
+	function stepDay(dir: number) {
+		const all = ['', ...qDayList.map((d) => d.day)];
+		const i = all.indexOf(qDay);
+		const next = all[i + dir];
+		if (i >= 0 && next !== undefined) pickDay(next);
+	}
 	function loadQuestions() {
 		const id = page.params.id;
 		qs = null;
 		qErr = '';
-		api.get(`/api/admin/users/${id}/questions`)
+		api.get(`/api/admin/users/${id}/questions${qDay ? `?day=${qDay}` : ''}`)
 			.then((r) => {
 				qs = r.questions || [];
 				qLogging = !!r.logging;
 				qDays = r.retention_days || 7;
+				qDayList = r.days || [];
 			})
 			.catch((e) => (qErr = e.message));
 	}
-	$effect(() => { void page.params.id; loadQuestions(); });
+	$effect(() => { void page.params.id; qDay = ''; loadQuestions(); });
 	const qFiltered = $derived(
 		(qs || []).filter(
 			(q) =>
 				(qSource === 'all' || q.source === qSource) &&
+				(qAuto || q.kind === 'question' || !q.kind) &&
 				(!qSearch || q.question.toLowerCase().includes(qSearch.toLowerCase()))
 		)
 	);
@@ -291,16 +312,32 @@
 			<span class="grow"></span>
 			<div class="seg" role="tablist" aria-label="sumber">
 				<button class:on={qSource === 'all'} onclick={() => (qSource = 'all')}>Semua</button>
-				<button class:on={qSource === 'api'} onclick={() => (qSource = 'api')}>API / aplikasi</button>
+				<button class:on={qSource === 'desktop'} onclick={() => (qSource = 'desktop')}>JenderalCode Desktop</button>
+				<button class:on={qSource === 'api'} onclick={() => (qSource = 'api')}>API key</button>
 				<button class:on={qSource === 'chat'} onclick={() => (qSource = 'chat')}>Chat web</button>
 			</div>
+			<label class="small qauto" title="Enhance prompt dan pesan commit AI yang dikirim aplikasi JenderalCode">
+				<input type="checkbox" bind:checked={qAuto} /> request otomatis
+			</label>
 			<input style="max-width:220px" bind:value={qSearch} placeholder="cari pertanyaan…" aria-label="cari pertanyaan" />
 			<button class="btn ghost sm" onclick={loadQuestions} title="Muat ulang"><RefreshCw size={13} /></button>
 		</div>
+		<div class="kv qday" style="margin-bottom:8px">
+			<span class="muted small">Hari:</span>
+			<button class="btn ghost sm" onclick={() => stepDay(1)} disabled={qDay === (qDayList.at(-1)?.day ?? '')} title="Hari sebelumnya">‹</button>
+			<select value={qDay} onchange={(e) => pickDay((e.currentTarget as HTMLSelectElement).value)} aria-label="pilih hari">
+				<option value="">Terbaru (semua hari)</option>
+				{#each qDayList as d (d.day)}
+					<option value={d.day}>{dayLabel(d.day)} · {d.requests} request{d.chats ? ` · ${d.chats} chat web` : ''}</option>
+				{/each}
+			</select>
+			<button class="btn ghost sm" onclick={() => stepDay(-1)} disabled={qDay === ''} title="Hari berikutnya">›</button>
+			{#if qDay}<button class="btn ghost sm" onclick={() => pickDay('')}>Kembali ke terbaru</button>{/if}
+		</div>
 		<p class="muted small" style="margin:0 0 10px">
 			<ShieldAlert size={12} style="vertical-align:-2px" />
-			Pesan terakhir user di setiap request (API key & aplikasi JenderalCode, {qDays} hari terakhir, hanya saat pencatatan isi menyala) dan di chat web.
-			Langkah agen dengan pertanyaan yang sama digabung. Bersifat pribadi: setiap kali daftar ini dibuka tercatat di audit log.
+			Pesan terakhir user di setiap request (chat JenderalCode Desktop & API key, {qDays} hari terakhir, hanya saat pencatatan isi menyala) dan di chat web.
+			Tanpa pilihan hari, daftar memuat request terbaru (bisa hanya sehari bila agen dipakai intens); pilih hari untuk melihat riwayat sebelumnya. Langkah agen dengan pertanyaan yang sama digabung. Bersifat pribadi: setiap kali daftar ini dibuka tercatat di audit log.
 		</p>
 		{#if !qLogging}
 			<p class="small qwarn">Pencatatan isi untuk user ini mati: pertanyaan baru lewat API key/aplikasi tidak tercatat. Nyalakan di kartu "Pencatatan isi request API".</p>
@@ -318,14 +355,19 @@
 							{#if q.source === 'chat'}
 								<span class="badge">Chat web</span>
 								{#if q.conversation_title}<span class="muted">{q.conversation_title}</span>{/if}
+							{:else if q.source === 'desktop'}
+								<span class="badge">JenderalCode Desktop</span>
+								<span class="muted">{(q.key_name || '').replace(/^JenderalCode Desktop · /, '')}</span>
 							{:else}
 								<span class="badge">{q.key_name || 'API key'}</span>
 							{/if}
+							{#if q.kind === 'enhance'}<span class="badge warn">Enhance prompt</span>{/if}
+							{#if q.kind === 'commit'}<span class="badge warn">Pesan commit AI</span>{/if}
 							{#if q.model}<span class="mono muted">{q.model}</span>{/if}
 							{#if q.requests > 1}<span class="muted" title="langkah agen untuk pertanyaan yang sama">×{q.requests} request</span>{/if}
 							{#if q.attached}<span class="muted"><Paperclip size={11} style="vertical-align:-1px" /> lampiran</span>{/if}
 							<span class="grow"></span>
-							{#if q.source === 'api' && q.log_id}
+							{#if q.source !== 'chat' && q.log_id}
 								<button class="btn ghost sm" onclick={() => (openLog = String(q.log_id))}>Isi</button>
 							{:else if q.conversation_id}
 								<button class="btn ghost sm" onclick={() => viewConv({ id: q.conversation_id })}>Buka</button>
@@ -552,4 +594,6 @@
 	.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; }
 	.seg button { background: none; border: 0; padding: 4px 10px; font-size: 12.5px; color: var(--muted); cursor: pointer; }
 	.seg button.on { background: var(--surface-2); color: var(--text); }
+	.qauto { display: inline-flex; align-items: center; gap: 5px; color: var(--muted); cursor: pointer; white-space: nowrap; }
+	.qday select { max-width: 340px; }
 </style>
