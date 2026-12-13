@@ -106,9 +106,6 @@
 						<li>Paket <b>{paid.name}</b> dipakai lebih dulu, lalu jatah gratis. Total saat ini <b>{fmtNum(perWindow)} request per {cloud.window_hours} jam</b>.</li>
 					{/if}
 					<li>Request yang gagal karena server tidak dihitung.</li>
-					{#if cloud.other_models_use_quota}
-						<li>Model lain (selain <span class="mono">{model}</span>) memakai <b>kuota per 5 jam</b> di kartu "Kuota model lain".</li>
-					{/if}
 				</ul>
 			</div>
 
