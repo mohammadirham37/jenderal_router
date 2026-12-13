@@ -302,6 +302,7 @@
 	let showDefault = $state(false);
 	let dq = $state<Record<string, QForm>>({ '5h': toForm(null), month: toForm(null) });
 	let dqUnsoed = $state('200');
+	let dqCloud = $state(false);
 	let dqInfo = $state<any>(null);
 	let dqSaving = $state(false);
 	async function openDefault() {
@@ -309,13 +310,14 @@
 			dqInfo = await api.get('/api/admin/quota-default');
 			dq = { '5h': toForm(dqInfo.default?.['5h']), month: toForm(dqInfo.default?.month) };
 			dqUnsoed = String(dqInfo.unsoed_5h_requests ?? 200);
+			dqCloud = !!dqInfo.cloud_rules_all_users;
 			showDefault = true;
 		} catch (e: any) { toast(e.message, 'err'); }
 	}
 	async function saveDefault() {
 		dqSaving = true;
 		try {
-			const r = await api.put('/api/admin/quota-default', { '5h': fromForm(dq['5h']), month: fromForm(dq.month), unsoed_5h_requests: Math.max(0, Math.floor(+dqUnsoed || 0)) });
+			const r = await api.put('/api/admin/quota-default', { '5h': fromForm(dq['5h']), month: fromForm(dq.month), unsoed_5h_requests: Math.max(0, Math.floor(+dqUnsoed || 0)), cloud_rules_all_users: dqCloud });
 			showDefault = false;
 			toast(`Kuota default disimpan & diterapkan ke ${r.users_default} user ✓`, 'ok');
 			reload();
@@ -703,6 +705,16 @@
 				<b>{dqInfo.users_custom}</b> user punya kuota khusus.
 			</p>
 		{/if}
+		<label class="cloudrule">
+			<input type="checkbox" bind:checked={dqCloud} />
+			<span>
+				<b>Semua akun memakai aturan JenderalCode Cloud AI</b><br />
+				<span class="muted small">
+					Chat, API key dan aplikasi desktop semua member/viewer hanya bisa memakai <span class="mono">irham-model-flash</span>,
+					dihitung di jatah per 5 jam (gratis 100, Unsoed 200, + paket berbayar). Kuota default di bawah lalu hanya berlaku untuk admin.
+				</span>
+			</span>
+		</label>
 		{#each PERIODS as { p, label } (p)}
 			<h3 class="qhead">{label} <span class="muted small">({p === '5h' ? 'pemakaian kembali 0 setiap 5 jam' : 'reset tiap awal bulan WIB'})</span></h3>
 			{@render quotaFields(dq[p], 'dq-' + p)}
@@ -931,4 +943,6 @@
 		.qfields { grid-template-columns: 1fr; }
 		.tv { font-size: 22px; }
 	}
+	.cloudrule { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; margin: 0 0 12px; border: 1px solid var(--border); border-radius: 10px; cursor: pointer; font-size: 13px; line-height: 1.5; }
+	.cloudrule input { margin-top: 3px; }
 </style>

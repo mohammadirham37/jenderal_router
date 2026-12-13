@@ -210,3 +210,59 @@ func TestUnsoedCloudModelUsesPass(t *testing.T) {
 		t.Fatalf("order Unsoed: %d %s", w.Code, w.Body.String())
 	}
 }
+
+// Dengan "aturan Cloud AI untuk semua akun", API key akun non-admin mana pun
+// hanya bisa memakai model Cloud, dihitung di pass gratis per 5 jam; admin
+// tidak terpengaruh.
+func TestCloudRulesAllUsers(t *testing.T) {
+	app, st, _ := appTestEnv(t)
+	h := app.Handler()
+	mock := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprint(w, `{"id":"c","model":"m","choices":[{"index":0,"message":{"role":"assistant","content":"Halo"},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":10}}`)
+	}))
+	defer mock.Close()
+	p := seedMockProvider(t, st, "Mock", "mk", mock.URL)
+	if _, err := st.CreateModel(p.ID, "flash-model", "irham-model-flash", "Flash", 0, 0, 100000, store.ModelCap{}, true); err != nil {
+		t.Fatal(err)
+	}
+	if err := st.SetCloudRulesAllUsers(true); err != nil {
+		t.Fatal(err)
+	}
+	_ = st.SetSetting(settingCloudFreeDaily, "2")
+	newKey := func(email, role string) (*store.User, string) {
+		u, err := st.CreateUser(email, "Sandi-Kuat-123", role)
+		if err != nil {
+			t.Fatal(err)
+		}
+		plain, hash, _ := crypto.NewAPIKey()
+		if _, err := st.CreateAPIKey(u.ID, "uji", plain, hash, "", "", "", 0, 0, ""); err != nil {
+			t.Fatal(err)
+		}
+		return u, plain
+	}
+	u, key := newKey("lain@example.com", store.RoleMember)
+
+	if w := doJSON(t, h, "POST", "/v1/chat/completions", key, inferBody("mk/mock-model", false)); w.Code != 403 || errCode(t, w) != "model_not_allowed" {
+		t.Fatalf("model lain: %d %s", w.Code, w.Body.String())
+	}
+	for i := 0; i < 2; i++ {
+		if w := doJSON(t, h, "POST", "/v1/chat/completions", key, inferBody("irham-model-flash", false)); w.Code != 200 {
+			t.Fatalf("flash #%d: %d %s", i+1, w.Code, w.Body.String())
+		}
+	}
+	if w := doJSON(t, h, "POST", "/v1/chat/completions", key, inferBody("irham-model-flash", false)); w.Code != 402 || errCode(t, w) != "no_active_pass" {
+		t.Fatalf("jatah habis: %d %s", w.Code, w.Body.String())
+	}
+	w := doJSON(t, h, "GET", "/v1/models", key, nil)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), "irham-model-flash") || strings.Contains(w.Body.String(), "mock-model") {
+		t.Fatalf("/v1/models: %d %s", w.Code, w.Body.String())
+	}
+	if cv := app.meCloudView(u, time.Now()); cv == nil || cv["other_models_use_quota"] != false || cv["free_requests"] != 2 {
+		t.Fatalf("meCloudView = %+v", cv)
+	}
+
+	_, adminKey := newKey("boss@example.com", store.RoleAdmin)
+	if w := doJSON(t, h, "POST", "/v1/chat/completions", adminKey, inferBody("mk/mock-model", false)); w.Code != 200 {
+		t.Fatalf("admin model lain: %d %s", w.Code, w.Body.String())
+	}
+}

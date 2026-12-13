@@ -100,16 +100,44 @@ func (a *App) isCloudModel(model string) bool {
 	return false
 }
 
-// passMetered request user ini untuk model ini dihitung di pass, bukan di
-// kuota standar: semua request akun prabayar, dan model Cloud akun Unsoed.
-func (a *App) passMetered(u *store.User, model string) bool {
+// cloudOnly akun yang di semua jalur (chat web, API key, aplikasi desktop)
+// hanya memakai model Cloud (irham-model-flash) lewat pass: akun prabayar,
+// dan semua akun non-admin bila pengaturan "aturan Cloud AI untuk semua
+// akun" aktif. Admin selalu memakai kuota standar dan semua model.
+func (a *App) cloudOnly(u *store.User) bool {
 	if u == nil {
 		return false
 	}
 	if u.Billing == store.BillingPrepaid {
 		return true
 	}
+	return u.Role != store.RoleAdmin && a.st.CloudRulesAllUsers()
+}
+
+// cloudAccount akun yang punya pass (gratis per 5 jam + paket berbayar):
+// akun cloudOnly, dan akun Unsoed (untuk model Cloud-nya).
+func (a *App) cloudAccount(u *store.User) bool {
+	return u != nil && (a.cloudOnly(u) || isUnsoedUser(u))
+}
+
+// passMetered request user ini untuk model ini dihitung di pass, bukan di
+// kuota standar. Pass hanya mencakup model Cloud, jadi akun cloudOnly
+// ditolak (403) untuk model lain.
+func (a *App) passMetered(u *store.User, model string) bool {
+	if a.cloudOnly(u) {
+		return true
+	}
 	return isUnsoedUser(u) && a.isCloudModel(model)
+}
+
+// cloudModelVisible apakah model/combo ini ditampilkan ke akun Cloud.
+func (a *App) cloudModelVisible(names ...string) bool {
+	for _, n := range names {
+		if n != "" && a.isCloudModel(n) {
+			return true
+		}
+	}
+	return false
 }
 
 // reservePass memesan satu request untuk pemanggil API (key/token desktop).
@@ -137,7 +165,7 @@ func (a *App) reserveUserPass(u *store.User, model string, now time.Time) (*pass
 	case err == store.ErrModelNotCovered:
 		return nil, errModelNotInPass(model)
 	case err == store.ErrNoActivePass:
-		if isUnsoedUser(u) && u.Billing != store.BillingPrepaid {
+		if u.Billing != store.BillingPrepaid {
 			return nil, a.errCloudWindowUsed(u, now)
 		}
 		return nil, errNoActivePass()
@@ -168,7 +196,7 @@ func (m *passMeter) settle(ok bool, costUSD float64) {
 
 // passModelFilter untuk /v1/models: nil = tanpa filter (user standard).
 func (a *App) passModelFilter(ac *apigate.AuthContext) func(names ...string) bool {
-	if !isPrepaid(ac) {
+	if ac == nil || !a.cloudOnly(ac.User) {
 		return nil
 	}
 	now := time.Now()

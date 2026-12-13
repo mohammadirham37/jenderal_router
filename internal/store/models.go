@@ -531,6 +531,25 @@ const (
 	unsoedEmailSQL          = `(lower(email) LIKE '%@unsoed.ac.id' OR lower(email) LIKE '%@mhs.unsoed.ac.id')`
 )
 
+// cloudRulesKey pengaturan: semua akun non-admin mengikuti aturan
+// JenderalCode Cloud AI (hanya model Cloud, dihitung di pass).
+const cloudRulesKey = "cloud_rules_all_users"
+
+// CloudRulesAllUsers apakah aturan Cloud AI berlaku untuk semua akun non-admin.
+func (s *Store) CloudRulesAllUsers() bool {
+	v, _ := s.GetSetting(cloudRulesKey)
+	return v == "1"
+}
+
+// SetCloudRulesAllUsers menyalakan/mematikan aturan Cloud AI untuk semua akun.
+func (s *Store) SetCloudRulesAllUsers(on bool) error {
+	v := "0"
+	if on {
+		v = "1"
+	}
+	return s.SetSetting(cloudRulesKey, v)
+}
+
 // Unsoed5hRequests batas request 5 jam kuota default untuk akun Unsoed.
 func (s *Store) Unsoed5hRequests() int64 {
 	if v, _ := s.GetSetting(unsoedQuotaKey); v != "" {

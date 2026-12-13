@@ -35,9 +35,10 @@ func (a *App) handleMeModels(w http.ResponseWriter, r *http.Request) {
 		// Vision kapabilitas gambar model; nil untuk combo (tergantung langkah)
 		Vision *bool `json:"vision,omitempty"`
 	}
+	cloudOnly := a.cloudOnly(authFrom(r).user)
 	entries := []entry{}
 	for _, m := range models {
-		if !m.ChatEnabled {
+		if !m.ChatEnabled || (cloudOnly && !a.cloudModelVisible(m.PublicID, m.Alias)) {
 			continue
 		}
 		vision := m.Capabilities.Vision
@@ -47,6 +48,9 @@ func (a *App) handleMeModels(w http.ResponseWriter, r *http.Request) {
 		for _, c := range combos {
 			if _, err := a.chatRes.Resolve(c.Name); err != nil {
 				continue // tidak punya langkah yang tersedia di chat
+			}
+			if cloudOnly && !a.cloudModelVisible(c.Name) {
+				continue
 			}
 			entries = append(entries, entry{ID: c.Name, Kind: "combo", Owner: "combo"})
 		}
@@ -114,7 +118,7 @@ func (a *App) handleMeUsage(w http.ResponseWriter, r *http.Request) {
 // dashboard, chat dan halaman API untuk menjelaskan kuota dan cara membeli
 // paket di aplikasi JenderalCode. nil untuk akun lain.
 func (a *App) meCloudView(u *store.User, now time.Time) map[string]any {
-	if u == nil || (u.Billing != store.BillingPrepaid && !isUnsoedUser(u)) {
+	if !a.cloudAccount(u) {
 		return nil
 	}
 	a.ensureFreePass(u, now)
@@ -178,8 +182,8 @@ func (a *App) meCloudView(u *store.User, now time.Time) map[string]any {
 		"passes":        list,
 		"paid":          paid,
 		"plan":          plan,
-		// akun standard (Unsoed): model lain tetap memakai kuota harian
-		"other_models_use_quota": u.Billing != store.BillingPrepaid,
+		// akun Unsoed tanpa aturan Cloud penuh: model lain memakai kuota 5 jam
+		"other_models_use_quota": !a.cloudOnly(u),
 		"prepaid":                u.Billing == store.BillingPrepaid,
 	}
 }
@@ -199,15 +203,19 @@ func (a *App) handleMeAPIModels(w http.ResponseWriter, r *http.Request) {
 		Owner string `json:"owner"`
 		Local bool   `json:"local"`
 	}
+	cloudOnly := a.cloudOnly(authFrom(r).user)
 	out := []entry{}
 	for _, m := range models {
+		if cloudOnly && !a.cloudModelVisible(m.PublicID, m.Alias) {
+			continue
+		}
 		if m.APIEnabled {
 			out = append(out, entry{ID: modelDisplayID(m), Kind: "model", Owner: m.ProviderName, Local: m.ProviderType == "llamastash"})
 		}
 	}
 	if combos, err := a.st.ListCombos(); err == nil {
 		for _, c := range combos {
-			if _, err := a.resolver.Resolve(c.Name); err == nil {
+			if _, err := a.resolver.Resolve(c.Name); err == nil && (!cloudOnly || a.cloudModelVisible(c.Name)) {
 				out = append(out, entry{ID: c.Name, Kind: "combo", Owner: "combo"})
 			}
 		}

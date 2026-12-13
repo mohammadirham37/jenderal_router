@@ -64,7 +64,7 @@ func (a *App) tzLocation() *time.Location {
 // terbaru. Galat hanya dicatat: tanpa pass gratis user tetap bisa memakai
 // paket berbayar.
 func (a *App) ensureFreePass(u *store.User, now time.Time) {
-	if u == nil || (u.Billing != store.BillingPrepaid && !isUnsoedUser(u)) {
+	if !a.cloudAccount(u) {
 		return
 	}
 	n := a.cloudFreeDailyRequests(u.Email)

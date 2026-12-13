@@ -20,7 +20,7 @@ func (a *App) handleGetDefaultQuota(w http.ResponseWriter, r *http.Request) {
 	_ = a.st.DB.QueryRow(`SELECT COUNT(DISTINCT q.scope_id) FROM quotas q JOIN users u ON u.id = q.scope_id
 		WHERE q.scope = 'user' AND q.source = 'custom' AND u.role IN ('member','viewer')`).Scan(&custom)
 	writeJSON(w, 200, map[string]any{"default": a.st.GetDefaultQuota(), "users_default": users, "users_custom": custom,
-		"unsoed_5h_requests": a.st.Unsoed5hRequests()})
+		"unsoed_5h_requests": a.st.Unsoed5hRequests(), "cloud_rules_all_users": a.st.CloudRulesAllUsers()})
 }
 
 // handlePutDefaultQuota PUT /api/admin/quota-default — {"5h":{...},
@@ -38,6 +38,18 @@ func (a *App) handlePutDefaultQuota(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		delete(raw, "unsoed_5h_requests")
+	}
+	// cloud_rules_all_users: semua akun non-admin hanya memakai model Cloud
+	// lewat pass (seperti JenderalCode Cloud AI)
+	var cloudRules *bool
+	if v, ok := raw["cloud_rules_all_users"]; ok {
+		var b bool
+		if json.Unmarshal(v, &b) != nil {
+			writeJSON(w, 400, map[string]string{"error": "cloud_rules_all_users tidak sah"})
+			return
+		}
+		cloudRules = &b
+		delete(raw, "cloud_rules_all_users")
 	}
 	req := store.DefaultQuota{}
 	for p, v := range raw {
@@ -65,6 +77,12 @@ func (a *App) handlePutDefaultQuota(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
+	if cloudRules != nil {
+		if err := a.st.SetCloudRulesAllUsers(*cloudRules); err != nil {
+			writeJSON(w, 500, map[string]string{"error": err.Error()})
+			return
+		}
+	}
 	n, err := a.st.SetDefaultQuota(req)
 	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": err.Error()})
@@ -73,7 +91,7 @@ func (a *App) handlePutDefaultQuota(w http.ResponseWriter, r *http.Request) {
 	usage.ScheduleMissingResets(a.st, a.cfg.TZ, time.Now()) // baris baru langsung terjadwal
 	a.audit(r, "quota.default", "quota-default", before, a.st.GetDefaultQuota())
 	writeJSON(w, 200, map[string]any{"default": a.st.GetDefaultQuota(), "users_default": n,
-		"unsoed_5h_requests": a.st.Unsoed5hRequests()})
+		"unsoed_5h_requests": a.st.Unsoed5hRequests(), "cloud_rules_all_users": a.st.CloudRulesAllUsers()})
 }
 
 // handleGetUserQuota GET /api/admin/users/{id}/quota — kuota user (dengan sumber).
