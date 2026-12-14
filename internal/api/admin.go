@@ -1282,7 +1282,11 @@ var settingKeys = map[string]bool{
 	// pembayaran JenderalCode Cloud; api_key & webhook_secret terenkripsi
 	settingSumopodBaseURL: true, settingSumopodAPIKey: true, settingSumopodWebhookSecret: true,
 	settingCloudFreeDaily: true, settingCloudFreeDailyUnsoed: true, // free tier harian (request/hari, "0" = mati)
+	settingCloudSingleDevice: true, // "1" = free tier hanya satu perangkat pada satu waktu
 }
+
+// settingCloudSingleDevice sama dengan kunci di store.CloudSingleDevice.
+const settingCloudSingleDevice = "cloud_single_device"
 
 func isSecretSetting(k string) bool {
 	return strings.Contains(k, "secret") || strings.Contains(k, "token") || encryptedSettings[k]
@@ -1330,6 +1334,10 @@ func (a *App) handlePutSettings(w http.ResponseWriter, r *http.Request) {
 				writeJSON(w, 400, map[string]string{"error": k + " harus angka 0–100000"})
 				return
 			}
+		}
+		if k == settingCloudSingleDevice && v != "" && v != "0" && v != "1" {
+			writeJSON(w, 400, map[string]string{"error": "cloud_single_device harus 0 atau 1"})
+			return
 		}
 		if k == settingSumopodBaseURL && v != "" {
 			if u, err := url.Parse(v); err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" {

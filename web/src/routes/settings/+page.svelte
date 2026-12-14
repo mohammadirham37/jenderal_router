@@ -29,11 +29,11 @@
 	// ---- pembayaran JenderalCode Cloud (SumoPod) ----
 	let spBase = $state(''); let spKey = $state(''); let spSecret = $state('');
 	let spKeySet = $state(false); let spSecretSet = $state(false);
-	let freeDaily = $state('100'); let freeDailyUnsoed = $state('400');
+	let freeDaily = $state('100'); let freeDailyUnsoed = $state('400'); let singleDevice = $state(false);
 	const webhookURL = $derived(`${location.origin}/api/billing/sumopod/webhook`);
 	async function saveSumopod() {
 		try {
-			await api.put('/api/admin/settings', { sumopod_base_url: spBase.trim(), sumopod_api_key: spKey, sumopod_webhook_secret: spSecret, cloud_free_daily_requests: String(freeDaily).trim() || '100', cloud_free_daily_requests_unsoed: String(freeDailyUnsoed).trim() || '400' });
+			await api.put('/api/admin/settings', { sumopod_base_url: spBase.trim(), sumopod_api_key: spKey, sumopod_webhook_secret: spSecret, cloud_free_daily_requests: String(freeDaily).trim() || '100', cloud_free_daily_requests_unsoed: String(freeDailyUnsoed).trim() || '400', cloud_single_device: singleDevice ? '1' : '0' });
 			if (spKey) spKeySet = true;
 			if (spSecret) spSecretSet = true;
 			spKey = ''; spSecret = '';
@@ -121,7 +121,7 @@ sudo cloudflared service install`;
 
 	$effect(() => {
 		(async () => {
-			try { const s = await api.get('/api/admin/settings'); tgTokenSet = s.settings.notification_telegram_token_set === 'true'; tgChat = s.settings.notification_chat_id || ''; logContent = s.settings.log_content === 'true'; logPromptsEnv = s.settings.log_prompts === 'true'; spBase = s.settings.sumopod_base_url || ''; spKeySet = s.settings.sumopod_api_key_set === 'true'; spSecretSet = s.settings.sumopod_webhook_secret_set === 'true'; freeDaily = s.settings.cloud_free_daily_requests || '100'; freeDailyUnsoed = s.settings.cloud_free_daily_requests_unsoed || '400'; } catch { /* */ }
+			try { const s = await api.get('/api/admin/settings'); tgTokenSet = s.settings.notification_telegram_token_set === 'true'; tgChat = s.settings.notification_chat_id || ''; logContent = s.settings.log_content === 'true'; logPromptsEnv = s.settings.log_prompts === 'true'; spBase = s.settings.sumopod_base_url || ''; spKeySet = s.settings.sumopod_api_key_set === 'true'; spSecretSet = s.settings.sumopod_webhook_secret_set === 'true'; freeDaily = s.settings.cloud_free_daily_requests || '100'; freeDailyUnsoed = s.settings.cloud_free_daily_requests_unsoed || '400'; singleDevice = s.settings.cloud_single_device === '1'; } catch { /* */ }
 		})();
 	});
 
@@ -171,7 +171,11 @@ sudo cloudflared service install`;
 	<input id="f-free-daily" type="number" min="0" max="100000" bind:value={freeDaily} />
 	<label for="f-free-daily-unsoed">Free tier email Unsoed (@unsoed.ac.id / @mhs.unsoed.ac.id): request gratis per 5 jam</label>
 	<input id="f-free-daily-unsoed" type="number" min="0" max="100000" bind:value={freeDailyUnsoed} />
-	<p class="muted" style="font-size:12px;margin-top:6px">Akun free tier non-Unsoed yang dipakai bersamaan di dua perangkat: perangkat yang datang belakangan dikeluarkan dengan peringatan.</p>
+	<label style="display:flex;align-items:center;gap:8px;margin-top:10px;cursor:pointer">
+		<input type="checkbox" bind:checked={singleDevice} style="width:auto" />
+		Batasi free tier ke satu perangkat pada satu waktu
+	</label>
+	<p class="muted" style="font-size:12px;margin-top:4px">Mati (bawaan): satu akun boleh dipakai di banyak perangkat sekaligus; jatah request tetap satu untuk semua perangkat. Menyala: akun free tier non-Unsoed yang dipakai bersamaan di dua perangkat, perangkat yang datang belakangan dikeluarkan dengan peringatan.</p>
 	<div class="modal-actions" style="justify-content:flex-start;margin-top:12px">
 		<button class="btn" onclick={saveSumopod}><Save size={15} /> {t('save')}</button>
 	</div>

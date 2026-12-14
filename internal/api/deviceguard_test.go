@@ -31,7 +31,28 @@ func freeTierModelEnv(t *testing.T, email string) (*App, *store.Store, *store.Us
 	cloudFreeModels = []string{"mk/mock-model"}
 	t.Cleanup(func() { cloudFreeModels = saved })
 	u, tok := prepaidKey(t, st, email)
+	if err := st.SetCloudSingleDevice(true); err != nil {
+		t.Fatal(err)
+	}
 	return app, st, u, tok
+}
+
+func TestMultiDeviceAllowedByDefault(t *testing.T) {
+	app, st, u, tokA := freeTierModelEnv(t, "multi@gmail.com")
+	if err := st.SetCloudSingleDevice(false); err != nil {
+		t.Fatal(err)
+	}
+	h := app.Handler()
+	tokB := secondDevice(t, st, u)
+	for i, tok := range []string{tokA, tokB, tokA, tokB} {
+		if w := doJSON(t, h, "POST", "/v1/chat/completions", tok, inferBody("mk/mock-model", false)); w.Code != 200 {
+			t.Fatalf("request %d: %d %s", i, w.Code, w.Body.String())
+		}
+	}
+	// jatah tetap satu untuk semua perangkat
+	if fp := freePasses(t, st, u.ID, time.Now()); len(fp) != 1 || fp[0].RequestsUsed != 4 {
+		t.Fatalf("pass gratis = %+v", fp)
+	}
 }
 
 func TestDeviceConflictLogsOutSecondDevice(t *testing.T) {

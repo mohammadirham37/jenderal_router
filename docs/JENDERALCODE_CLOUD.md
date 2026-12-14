@@ -65,7 +65,11 @@ model lewat API `/v1` biasa dengan token perangkat.
   berjalan (zona `JR_TZ`) per hari dan per model dari `request_logs`: jumlah
   request, error, token masuk/keluar. Biaya tidak ikut. Riwayat bergantung pada
   `JR_LOG_RETENTION_DAYS` (bawaan 0 = simpan selamanya).
-- **Satu akun, satu perangkat** (`internal/api/deviceguard.go`): bila akun
+- **Banyak perangkat**: bawaannya satu akun boleh dipakai di banyak perangkat
+  sekaligus (jatah tetap satu untuk semua perangkat; paling banyak 5 token
+  desktop aktif).
+- **Satu akun, satu perangkat** (opsional, setting `cloud_single_device` = "1",
+  diatur di Pengaturan → JenderalCode Cloud; `internal/api/deviceguard.go`): bila akun
   tanpa pass berbayar tersisa mengirim prompt dari token perangkat lain saat
   perangkat sebelumnya masih aktif (request mulai/selesai < 2 menit lalu),
   perangkat yang datang belakangan dikeluarkan: token dicabut (cache gate

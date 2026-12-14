@@ -9,8 +9,11 @@ package api
 // peringatan. Perangkat yang sedang bekerja tidak terganggu, sehingga giliran
 // agennya tidak terputus di tengah jalan.
 //
-// Hanya berlaku saat akun bergantung pada free tier (tidak punya pass
-// berbayar yang masih tersisa), dan tidak untuk email Unsoed. Status disimpan di memori: router satu
+// Default MATI: satu akun boleh dipakai di banyak perangkat sekaligus
+// (jatahnya tetap satu untuk semua perangkat). Menyala hanya bila setting
+// cloud_single_device = "1". Saat menyala, berlaku hanya bila akun bergantung
+// pada free tier (tidak punya pass berbayar yang masih tersisa), dan tidak
+// untuk email Unsoed. Status disimpan di memori: router satu
 // proses, dan restart cukup mengosongkannya.
 
 import (
@@ -93,7 +96,7 @@ func (a *App) checkDevice(ac *apigate.AuthContext, now time.Time) *apigate.APIEr
 	if ac.Key == nil || ac.Key.Kind != store.KeyKindDesktop {
 		return nil
 	}
-	enforce := !emailDomainAllowed(ac.User.Email) && !a.hasPaidPass(ac.User.ID, now)
+	enforce := a.st.CloudSingleDevice() && !emailDomainAllowed(ac.User.Email) && !a.hasPaidPass(ac.User.ID, now)
 	if a.devices.admit(ac.User.ID, ac.Key.ID, now, enforce) {
 		return nil
 	}

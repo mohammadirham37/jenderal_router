@@ -535,6 +535,26 @@ const (
 // JenderalCode Cloud AI (hanya model Cloud, dihitung di pass).
 const cloudRulesKey = "cloud_rules_all_users"
 
+// cloudSingleDeviceKey "1" = free tier hanya boleh dipakai di satu perangkat
+// pada satu waktu (penjaga device_conflict). Default mati: satu akun boleh
+// dipakai di banyak perangkat, jatahnya tetap satu untuk semua perangkat.
+const cloudSingleDeviceKey = "cloud_single_device"
+
+// CloudSingleDevice apakah penjaga satu perangkat untuk free tier menyala.
+func (s *Store) CloudSingleDevice() bool {
+	v, _ := s.GetSetting(cloudSingleDeviceKey)
+	return v == "1"
+}
+
+// SetCloudSingleDevice menyalakan/mematikan penjaga satu perangkat.
+func (s *Store) SetCloudSingleDevice(on bool) error {
+	v := "0"
+	if on {
+		v = "1"
+	}
+	return s.SetSetting(cloudSingleDeviceKey, v)
+}
+
 // CloudRulesAllUsers apakah aturan Cloud AI berlaku untuk semua akun non-admin.
 func (s *Store) CloudRulesAllUsers() bool {
 	v, _ := s.GetSetting(cloudRulesKey)
