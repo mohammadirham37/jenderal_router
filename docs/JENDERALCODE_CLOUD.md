@@ -22,6 +22,17 @@ model lewat API `/v1` biasa dengan token perangkat.
   dibatasi 120 pencarian per user per jam (`429 rate_limited`); `503
   search_busy` bila backend kena rate limit. Agar andal, isi
   `JR_BRAVE_API_KEY` (atau `JR_SEARXNG_URL`).
+- **API key untuk agen lain** (OpenCode, Claude Code, Kilo Code, …) dikelola
+  dari aplikasi desktop (Settings → JenderalCode Cloud AI → API keys), bukan
+  dari web: `GET /api/desktop/keys` → `{keys:[{id,name,prefix,created_at,
+  has_secret,last_used_at,requests_30d}], max_keys}` (hanya key `standard`
+  aktif; token perangkat tidak pernah tampil), `POST /api/desktop/keys`
+  `{name}` → `201 {key, plaintext}` (nama 1–40 huruf; paling banyak 5 key
+  aktif, `409 key_limit`), `GET /api/desktop/keys/{id}/reveal` →
+  `{plaintext}`, `DELETE /api/desktop/keys/{id}` → `204` (dicabut, langsung
+  tidak berlaku). Key milik user lain atau token perangkat → `404`. Semua key
+  memakai jatah pass yang sama dengan aplikasi. `POST /api/me/keys` (halaman
+  Penggunaan API) kini hanya untuk admin; member diarahkan ke aplikasi.
 - **Jendela 5 jam**: pass dengan `window_hours > 0` (kolom di `plans`,
   `orders`, `passes`; migrasi `0010_cloud_windows.sql`) memberi jatah
   `requests` **per jendela**, bukan total. Jendela bergulir: dimulai oleh

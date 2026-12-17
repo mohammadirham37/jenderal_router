@@ -3,7 +3,7 @@
 	import { browser } from '$app/env';
 	import { api, fmtTs } from '#lib/api.js';
 	import { copyText } from '#lib/clipboard.js';
-	import { t, toast } from '#lib/stores.svelte.js';
+	import { app, roleAtLeast, t, toast } from '#lib/stores.svelte.js';
 	import Stat from '#lib/components/Stat.svelte';
 	import ApiGuide from '#lib/components/ApiGuide.svelte';
 	import JenderalCodePromo from '#lib/components/JenderalCodePromo.svelte';
@@ -53,6 +53,8 @@
 	});
 
 	const today = $derived(usage?.today ?? {});
+	// member membuat API key dari aplikasi JenderalCode Desktop; admin tetap di sini
+	const canGenerate = $derived(roleAtLeast(app.me?.role ?? '', 'admin'));
 	const activeKeys = $derived(keys.filter((k) => !k.revoked_at));
 
 	// generate API key untuk diri sendiri (1 user = 1 key aktif)
@@ -114,6 +116,18 @@
 	}
 </script>
 
+<style>
+	.desk-note {
+		margin-top: 10px;
+		padding: 12px;
+		border-radius: 10px;
+		font-size: 13px;
+		line-height: 1.5;
+		background: color-mix(in srgb, var(--accent) 10%, transparent);
+		border: 1px solid color-mix(in srgb, var(--accent) 35%, transparent);
+	}
+</style>
+
 <svelte:head><title>{t('usage_api')} — JenderalRouter</title></svelte:head>
 
 <div class="page-head">
@@ -163,9 +177,17 @@
 				{/if}
 			</div>
 		{:else}
-			<div class="muted small" style="padding:8px 0">Belum punya API key — buat sendiri sekarang:</div>
+			<div class="muted small" style="padding:8px 0">Belum punya API key.</div>
 		{/each}
-		{#if activeKeys.length === 0}
+		{#if !canGenerate}
+			<div class="desk-note">
+				<b>API key dibuat dari aplikasi JenderalCode Desktop.</b>
+				Pasang JenderalCode, masuk dengan akun Google yang sama, lalu buka
+				<b>Settings → JenderalCode Cloud AI → API keys</b>. Di sana Anda bisa membuat beberapa key
+				(misalnya satu untuk OpenCode, satu untuk Claude Code), menyalin, dan mencabutnya, lengkap dengan panduan pemasangan.
+				<div style="margin-top:8px"><a class="btn sm" href="https://code.jenderalcorp.com" target="_blank" rel="noopener">Unduh JenderalCode</a></div>
+			</div>
+		{:else if activeKeys.length === 0}
 			<div style="margin-top:10px">
 				<button class="btn" onclick={generateKey} disabled={generating}>
 					{#if generating}<span class="spinner"></span>{:else}<KeyRound size={14} />{/if}
@@ -193,7 +215,7 @@
 
 	<div class="card" style="margin-top:14px" id="panduan">
 		<h2><Plug size={15} /> Cara menghubungkan aplikasi</h2>
-		<ApiGuide keyPrefix={guideKey?.prefix ?? ''} getKey={guideGetKey} onGenerate={generateKey} {generating} />
+		<ApiGuide keyPrefix={guideKey?.prefix ?? ''} getKey={guideGetKey} onGenerate={canGenerate ? generateKey : undefined} {generating} />
 	</div>
 
 	<div class="card" style="margin-top:14px">

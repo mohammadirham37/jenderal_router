@@ -35,8 +35,15 @@ func (a *App) handleMeKeys(w http.ResponseWriter, r *http.Request) {
 
 // handleMeCreateKey member membuat API key untuk DIRINYA SENDIRI.
 // Aturan: 1 user = 1 key aktif (key yang dicabut tidak dihitung).
+// Hanya admin: member membuat API key dari aplikasi JenderalCode Desktop
+// (/api/desktop/keys).
 func (a *App) handleMeCreateKey(w http.ResponseWriter, r *http.Request) {
 	ai := authFrom(r)
+	if !store.RoleAtLeast(ai.user.Role, store.RoleAdmin) {
+		writeJSON(w, http.StatusForbidden, map[string]string{
+			"error": "API key sekarang dibuat dari aplikasi JenderalCode Desktop (Settings → JenderalCode Cloud AI → API keys)"})
+		return
+	}
 	keys, err := a.st.ListKeysByUser(ai.user.ID)
 	if err != nil {
 		writeJSON(w, 500, map[string]string{"error": err.Error()})

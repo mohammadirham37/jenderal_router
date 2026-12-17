@@ -64,9 +64,9 @@
 				'Unduh & pasang JenderalCode dari <a href="https://code.jenderalcorp.com" target="_blank" rel="noopener">code.jenderalcorp.com</a> (macOS, Windows, Linux)',
 				'Buka menu <b>Providers</b>. Di kartu <b>JenderalCode Cloud</b> paling atas, klik <b>Sign in with Google</b> lalu selesaikan login di browser',
 				'Selesai: provider tersambung otomatis, tanpa Base URL atau API key. Pilih model <b>jenderal-model-flash</b>, buka folder proyek Anda, lalu minta agen mengerjakan tugas coding',
-				'Setiap hari ada jatah request gratis; sisa request dan riwayat pemakaian terlihat di JenderalCode. Ingin memakai API key di bawah? Pilih <b>Providers</b> → <b>Add provider</b> → <b>Custom OpenAI-compatible</b> dengan isian kedua'
+				'Ada jatah request gratis per 5 jam; sisa request terlihat di JenderalCode. Butuh API key untuk agen lain (OpenCode, Claude Code, …)? Buat di <b>Settings</b> → <b>JenderalCode Cloud AI</b> → <b>API keys</b>'
 			],
-			code: (k) => `Cara paling mudah (tanpa API key)\nProvider : JenderalCode Cloud (sudah ada di aplikasi)\nMasuk    : Sign in with Google\nModel    : jenderal-model-flash\n\nAlternatif: memakai API key\nPreset   : Custom OpenAI-compatible\nName     : JenderalRouter\nBase URL : ${baseURL}\nAPI key  : ${k}\nModel    : ${modelId}`
+			code: () => `Cara paling mudah (tanpa API key)\nProvider : JenderalCode Cloud AI (sudah ada di aplikasi)\nMasuk    : Sign in with Google\nModel    : jenderal-model-flash\n\nAPI key untuk agen lain\nBuat di  : Settings → JenderalCode Cloud AI → API keys`
 		},
 		{
 			id: 'python', label: 'Python', hint: 'skrip & notebook', lang: 'python',
@@ -234,7 +234,7 @@
 						{#if generating}<span class="spinner"></span>{:else}<KeyRound size={13} />{/if} Buat API key
 					</button>
 				{:else}
-					<p>Belum ada API key aktif. Buat key terlebih dahulu.</p>
+					<p>Belum ada API key aktif. Buat di aplikasi <b>JenderalCode Desktop</b>: <b>Settings → JenderalCode Cloud AI → API keys</b>.</p>
 				{/if}
 			</div>
 		</li>
