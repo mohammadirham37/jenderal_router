@@ -441,3 +441,21 @@ func TestChatResponseIsEmpty(t *testing.T) {
 		t.Error("tool call bukan kosong")
 	}
 }
+
+func TestRenderOpenAIPassesReasoning(t *testing.T) {
+	chunk := RenderOpenAISSEChunk(Event{Type: EventDelta, Delta: &StreamDelta{Reasoning: "hmm"}}, "id1", "m")
+	if !strings.Contains(chunk, `"reasoning_content":"hmm"`) {
+		t.Fatalf("stream chunk lost reasoning: %s", chunk)
+	}
+	body, err := RenderOpenAIResponse(&ChatResponse{Model: "m", Content: "ok", Reasoning: "why"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(body), `"reasoning_content":"why"`) {
+		t.Fatalf("response lost reasoning: %s", body)
+	}
+	body, _ = RenderOpenAIResponse(&ChatResponse{Model: "m", Content: "ok"})
+	if strings.Contains(string(body), "reasoning_content") {
+		t.Fatalf("empty reasoning should be omitted: %s", body)
+	}
+}

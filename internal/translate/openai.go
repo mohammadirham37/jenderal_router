@@ -405,18 +405,22 @@ func RenderOpenAIResponse(r *ChatResponse) ([]byte, error) {
 			Function: wireOpenAIFuncAll{Name: tc.Name, Arguments: tc.Arguments},
 		})
 	}
+	message := map[string]any{
+		"role":       "assistant",
+		"content":    json.RawMessage(content),
+		"tool_calls": toolCalls,
+	}
+	if r.Reasoning != "" {
+		message["reasoning_content"] = r.Reasoning
+	}
 	resp := map[string]any{
 		"id":      orDefault(r.ID, genID("chatcmpl")),
 		"object":  "chat.completion",
 		"created": time.Now().Unix(),
 		"model":   r.Model,
 		"choices": []map[string]any{{
-			"index": 0,
-			"message": map[string]any{
-				"role":       "assistant",
-				"content":    json.RawMessage(content),
-				"tool_calls": toolCalls,
-			},
+			"index":         0,
+			"message":       message,
 			"finish_reason": orDefault(r.FinishReason, FinishStop),
 		}},
 		"usage": map[string]any{
@@ -432,7 +436,7 @@ func RenderOpenAIResponse(r *ChatResponse) ([]byte, error) {
 func RenderOpenAIError(status int, code, message string) []byte {
 	b, _ := json.Marshal(map[string]any{
 		"error": map[string]any{
-			"message": message,
+			"message":       message,
 			"type":    "invalid_request_error",
 			"code":    code,
 		},
@@ -551,6 +555,9 @@ func RenderOpenAISSEChunk(e Event, id, model string) string {
 		}
 		if e.Delta.Text != "" {
 			delta["content"] = e.Delta.Text
+		}
+		if e.Delta.Reasoning != "" {
+			delta["reasoning_content"] = e.Delta.Reasoning
 		}
 		if len(e.Delta.ToolCalls) > 0 {
 			var tcs []map[string]any
