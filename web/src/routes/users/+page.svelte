@@ -1,7 +1,7 @@
 <script lang="ts">
 	import {
 		Users, UserPlus, Trash2, KeyRound, Gauge, Copy, X, Activity, Search, ChartLine, RefreshCw, MoreHorizontal,
-		ShieldCheck, ShieldOff, Power, Lock, Eye, EyeOff, Wand2, ArrowUpDown, Coins, FileSearch, Check, Plus, UserCog
+		ShieldCheck, ShieldOff, Power, Lock, Eye, EyeOff, Wand2, ArrowUpDown, Coins, FileSearch, Check, Plus, UserCog, CreditCard
 	} from '@lucide/svelte';
 	import { browser } from '$app/env';
 	import { goto } from '$app/navigation';
@@ -45,8 +45,16 @@
 	let search = $state('');
 	// kelompok email: Unsoed (login web) vs non-Unsoed (umumnya akun JenderalCode Desktop)
 	const isUnsoed = (email: string) => /@(mhs\.)?unsoed\.ac\.id$/i.test(email.trim());
-	let fGroup = $state<'unsoed' | 'other' | ''>('unsoed');
-	const groupCount = $derived({ unsoed: rows.filter((r) => isUnsoed(r.user.email)).length, other: rows.filter((r) => !isUnsoed(r.user.email)).length });
+	// 'paid' = langganan berbayar JenderalCode Cloud yang masih aktif
+	let fGroup = $state<'unsoed' | 'other' | 'paid' | ''>('unsoed');
+	const isPaid = (r: Row) => !!r.summary.paid_plan;
+	const groupCount = $derived({
+		unsoed: rows.filter((r) => isUnsoed(r.user.email)).length,
+		other: rows.filter((r) => !isUnsoed(r.user.email)).length,
+		paid: rows.filter(isPaid).length
+	});
+	const paidTotals = $derived(rows.reduce((a, r) => ({ idr: a.idr + (r.summary.paid_idr ?? 0), orders: a.orders + (r.summary.paid_orders ?? 0), ever: a.ever + ((r.summary.paid_orders ?? 0) > 0 ? 1 : 0) }), { idr: 0, orders: 0, ever: 0 }));
+	const rupiah = (n: number) => new Intl.NumberFormat('id-ID', { style: 'currency', currency: 'IDR', maximumFractionDigits: 0 }).format(n);
 	let fRole = $state('');
 	let fStatus = $state('');
 	let sort = $state('recent');
@@ -63,7 +71,7 @@
 		const q = search.trim().toLowerCase();
 		const list = rows.filter((r) =>
 			(!q || r.user.email.toLowerCase().includes(q)) &&
-			(!fGroup || (fGroup === 'unsoed') === isUnsoed(r.user.email)) &&
+			(!fGroup || (fGroup === 'paid' ? isPaid(r) : (fGroup === 'unsoed') === isUnsoed(r.user.email))) &&
 			(!fRole || r.user.role === fRole || (fRole === 'admin' && r.user.role === 'super_admin')) &&
 			(!fStatus || (fStatus === 'active' ? r.user.status === 'active' : r.user.status !== 'active'))
 		);
@@ -400,6 +408,11 @@
 		<div class="tv">{fmtNum(totals.req)}</div>
 		<div class="ts muted">{fmtNum(totals.tok)} token · {fmtCost(totals.cost)}</div>
 	</div>
+	<button class="tile action" onclick={() => { fGroup = 'paid'; search = ''; fRole = ''; fStatus = ''; }} title="Tampilkan user yang berlangganan">
+		<div class="tl"><CreditCard size={14} /> Berlangganan</div>
+		<div class="tv">{fmtNum(groupCount.paid)} <span class="of">aktif</span></div>
+		<div class="ts muted">{rupiah(paidTotals.idr)} · {paidTotals.orders} order lunas · {paidTotals.ever} pernah bayar</div>
+	</button>
 	<button class="tile action" class:warn={nearQuota > 0} onclick={() => { sort = 'quota'; fRole = ''; fStatus = ''; }}
 		title="Urutkan berdasarkan kuota terpakai">
 		<div class="tl"><Gauge size={14} /> Perlu perhatian</div>
@@ -413,6 +426,7 @@
 	<div class="groups" role="tablist" aria-label="Kelompok user">
 		<button role="tab" aria-selected={fGroup === 'unsoed'} class:on={fGroup === 'unsoed'} onclick={() => (fGroup = 'unsoed')}>User Unsoed <b>{groupCount.unsoed}</b></button>
 		<button role="tab" aria-selected={fGroup === 'other'} class:on={fGroup === 'other'} onclick={() => (fGroup = 'other')}>Non-Unsoed <b>{groupCount.other}</b></button>
+		<button role="tab" aria-selected={fGroup === 'paid'} class:on={fGroup === 'paid'} onclick={() => (fGroup = 'paid')}>Berlangganan <b>{groupCount.paid}</b></button>
 		<button role="tab" aria-selected={!fGroup} class:on={!fGroup} onclick={() => (fGroup = '')}>Semua <b>{rows.length}</b></button>
 	</div>
 	<div class="toolbar">
@@ -467,6 +481,11 @@
 							<div class="meta">
 								{#if u.status !== 'active'}<span class="st off"><Power size={11} /> Nonaktif</span>{/if}
 								<span>sejak {dateOnly(u.created_at)}</span>
+								{#if s.paid_plan}
+									<span class="paid" title="Langganan aktif sampai {fmtTs(s.paid_until)} · {s.paid_orders} order lunas ({rupiah(s.paid_idr ?? 0)})"><CreditCard size={11} /> {s.paid_plan} · s/d {dateOnly(s.paid_until)}</span>
+								{:else if s.paid_orders}
+									<span title="Terakhir bayar {fmtTs(s.last_paid_at)} · {s.paid_orders} order lunas ({rupiah(s.paid_idr ?? 0)})"><CreditCard size={11} /> pernah berlangganan</span>
+								{/if}
 								{#if s.log_content}<span class="lc" title="Isi request API user ini sedang dicatat"><FileSearch size={11} /> isi dicatat</span>{/if}
 							</div>
 						</div>
@@ -528,7 +547,7 @@
 				</li>
 			{/each}
 		</ul>
-		<div class="foot muted small">Menampilkan {filtered.length} dari {fGroup === 'unsoed' ? groupCount.unsoed + ' user Unsoed' : fGroup === 'other' ? groupCount.other + ' user non-Unsoed' : rows.length + ' user'} · klik baris untuk melihat detail</div>
+		<div class="foot muted small">Menampilkan {filtered.length} dari {fGroup === 'unsoed' ? groupCount.unsoed + ' user Unsoed' : fGroup === 'other' ? groupCount.other + ' user non-Unsoed' : fGroup === 'paid' ? groupCount.paid + ' user berlangganan' : rows.length + ' user'} · klik baris untuk melihat detail</div>
 	{/if}
 </div>
 
@@ -757,7 +776,7 @@
 
 <style>
 	/* ---------- ringkasan ---------- */
-	.tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
+	.tiles { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 12px; margin-bottom: 14px; }
 	.tile {
 		all: unset; box-sizing: border-box; display: flex; flex-direction: column; gap: 6px; padding: 14px 16px; border-radius: 14px;
 		background: var(--surface); border: 1px solid var(--border); min-width: 0;
@@ -834,6 +853,8 @@
 	.meta { display: flex; flex-wrap: wrap; gap: 4px 10px; font-size: 11.5px; color: var(--muted); margin-top: 2px; }
 	.st.off { display: inline-flex; align-items: center; gap: 3px; color: var(--err); font-weight: 700; }
 	.lc { display: inline-flex; align-items: center; gap: 3px; color: var(--warn); }
+	.meta > span:has(> :global(svg)) { display: inline-flex; align-items: center; gap: 3px; }
+	.paid { color: var(--ok); font-weight: 650; }
 	.num { font-size: 13px; font-variant-numeric: tabular-nums; display: flex; align-items: center; gap: 6px; }
 	.num b.hot { color: var(--err); }
 	.sub { font-size: 11.5px; color: var(--muted); margin-top: 3px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
@@ -917,6 +938,7 @@
 
 	/* ---------- responsif ---------- */
 	@media (max-width: 1200px) {
+		.tiles { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 		.thead, .row-u { grid-template-columns: minmax(200px, 2fr) 100px minmax(120px, 1.2fr) minmax(120px, 1.2fr) 100px 40px; }
 		.thead span:nth-child(5), .c-keys { display: none; }
 	}

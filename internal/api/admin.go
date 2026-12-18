@@ -657,6 +657,13 @@ type userSummary struct {
 	QuotaLabel  string  `json:"quota_label,omitempty"`  // mis. "token harian"
 	QuotaSource string  `json:"quota_source,omitempty"` // default|custom|""
 	LogContent  bool    `json:"log_content"`
+	// Langganan berbayar JenderalCode Cloud: pass aktif selain free
+	// (dibeli atau diberi admin) dan riwayat order yang lunas.
+	PaidPlan   string `json:"paid_plan,omitempty"`
+	PaidUntil  string `json:"paid_until,omitempty"`
+	PaidOrders int    `json:"paid_orders"`
+	PaidIDR    int64  `json:"paid_idr"`
+	LastPaidAt string `json:"last_paid_at,omitempty"`
 }
 
 // userSummaries menghitung ringkasan semua user dalam beberapa query agregat.
@@ -713,6 +720,38 @@ func (a *App) userSummaries() map[int64]*userSummary {
 						s.QuotaPct, s.QuotaLabel = pct, m.name+" "+per
 					}
 				}
+			}
+		}
+		rows.Close()
+	}
+	now := store.BillingTime(time.Now())
+	if rows, err := a.st.DB.Query(`SELECT user_id, plan_name, plan_code, expires_at FROM passes
+		WHERE plan_code NOT IN (?, ?) AND starts_at <= ? AND expires_at > ? ORDER BY expires_at`,
+		store.FreePlanCode, store.FreeDailyPlanCode, now, now); err == nil {
+		for rows.Next() {
+			var id int64
+			var name, code, exp string
+			if rows.Scan(&id, &name, &code, &exp) == nil {
+				s := get(id)
+				if name == "" {
+					name = code
+				}
+				// urut kedaluwarsa: yang terakhir berakhir paling lama
+				s.PaidPlan, s.PaidUntil = name, exp
+			}
+		}
+		rows.Close()
+	}
+	if rows, err := a.st.DB.Query(`SELECT user_id, COUNT(*), COALESCE(SUM(amount_idr), 0), MAX(paid_at) FROM orders
+		WHERE status = 'paid' GROUP BY user_id`); err == nil {
+		for rows.Next() {
+			var id int64
+			var n int
+			var idr int64
+			var last string
+			if rows.Scan(&id, &n, &idr, &last) == nil {
+				s := get(id)
+				s.PaidOrders, s.PaidIDR, s.LastPaidAt = n, idr, last
 			}
 		}
 		rows.Close()
