@@ -436,7 +436,7 @@ func RenderOpenAIResponse(r *ChatResponse) ([]byte, error) {
 func RenderOpenAIError(status int, code, message string) []byte {
 	b, _ := json.Marshal(map[string]any{
 		"error": map[string]any{
-			"message":       message,
+			"message": message,
 			"type":    "invalid_request_error",
 			"code":    code,
 		},
